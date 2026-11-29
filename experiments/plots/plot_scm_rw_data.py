@@ -14,6 +14,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 
 
 ROOT = Path("results/training")
+BASELINE_COLOR = "#808891"
 OUT = Path("results/figures")
 START = "0.3"
 EPOCH = 4
@@ -54,26 +55,58 @@ plt.rcParams.update({
 })
 
 
+
 def load_tables(task):
     tables = {}
+
     for method, slug in METHODS.items():
         for version in ("v1", "v2"):
             folder = f"scm_{task}_{slug}_w_imp_start{START}_epoch{EPOCH}_{version}"
             path = ROOT / folder / "openml_eval" / "real_eval_metrics_summary.csv"
             if not path.exists():
                 raise FileNotFoundError(f"Missing CSV: {path}")
+
             df = pd.read_csv(path)
             df["dataset"] = df["dataset"].astype(str)
             if df["dataset"].duplicated().any():
                 raise ValueError(f"Duplicate datasets in {path}")
+
             required = {"dataset"} | {c for _, mean, std in METRICS for c in (mean, std) if c}
             missing = required - set(df.columns)
             if missing:
                 raise ValueError(f"Missing columns {missing} in {path}")
+
             tables[(method, version)] = df.set_index("dataset")
             print(f"[OK] {task} | {method:12s} | {version} | {len(df)} datasets")
 
+    # Prediction-only baselines: Importance Weight = 0
+    for version in ("v1", "v2"):
+        folder = f"scm_{task}_imp_weight0_epoch{EPOCH}_{version}"
+        path = ROOT / folder / "openml_eval" / "real_eval_metrics_summary.csv"
+        if not path.exists():
+            raise FileNotFoundError(f"Missing baseline CSV: {path}")
+
+        df = pd.read_csv(path)
+        df["dataset"] = df["dataset"].astype(str)
+
+        required = {"dataset", "prediction_mean", "prediction_std"}
+        missing = required - set(df.columns)
+        if missing:
+            raise ValueError(f"Missing columns {missing} in {path}")
+        if df["dataset"].duplicated().any():
+            raise ValueError(f"Duplicate datasets in {path}")
+
+        # Baselines are displayed in Prediction only
+        for _, mean_col, std_col in METRICS:
+            for col in (mean_col, std_col):
+                if col and col not in df.columns:
+                    df[col] = np.nan
+
+        tables[("Baseline", version)] = df.set_index("dataset")
+        print(f"[OK] {task} | Baseline     | {version} | {len(df)} datasets")
+
     return tables
+
 
 
 def get_value(tables, dataset, method, version, column):
@@ -204,9 +237,10 @@ def draw_curved_title(ax, mid, text, radius=1.005, fontsize=8.5):
 
 
 def draw_sector(ax, index, name, limits, ticks):
-    sector_size = 2 * np.pi / 3
-    start = index * sector_size + SECTOR_GAP
-    end = (index + 1) * sector_size - SECTOR_GAP
+    weights = (10, 8, 8)
+    total = sum(weights)
+    start = 2 * np.pi * sum(weights[:index]) / total + SECTOR_GAP
+    end = 2 * np.pi * sum(weights[:index + 1]) / total - SECTOR_GAP
     mid = (start + end) / 2
     ax.bar(mid, R_OUT - R_IN, width=end - start, bottom=R_IN,
            color="#FAFBFA", edgecolor="#D2D7D7", linewidth=0.5, zorder=0)
@@ -290,7 +324,21 @@ def draw_dataset(ax, dataset, tables, scales, show_values=False):
         start, end = draw_sector(ax, sector_idx, name, limits, ticks)
         bars_start = start + np.deg2rad(18)
         bars_end = end - np.deg2rad(4)
-        step = (bars_end - bars_start) / 8
+        
+        sector_methods = ("Baseline", *METHODS) if name == "Prediction" else tuple(METHODS)
+        step = (bars_end - bars_start) / (2 * len(sector_methods))
+        bar_width = step * 0.76
+
+        for method_idx, method in enumerate(sector_methods):
+            for version_idx, version in enumerate(("v1", "v2")):
+                theta = bars_start + (method_idx * 2 + version_idx + 0.5) * step
+                mean = get_value(tables, dataset, method, version, mean_col)
+                std = get_value(tables, dataset, method, version, std_col)
+
+                base_color = BASELINE_COLOR if method == "Baseline" else COLORS[method]
+                color = pastel(base_color) if version == "v1" else base_color
+                draw_bar(ax, theta, bar_width, mean, std, limits, color, show_values)
+
         bar_width = step * 0.76
         for method_idx, method in enumerate(METHODS):
             for version_idx, version in enumerate(("v1", "v2")):
@@ -310,14 +358,24 @@ def draw_dataset(ax, dataset, tables, scales, show_values=False):
             fontsize=8.2, fontweight="semibold", color="#283439", linespacing=1.12, zorder=20)
 
 
+
 def legend_handles():
-    handles = [Patch(facecolor=color, edgecolor="#465056", linewidth=0.5, label=method)
-               for method, color in COLORS.items()]
+    handles = [
+        Patch(facecolor=BASELINE_COLOR, edgecolor="#465056",
+              linewidth=0.5, label="No IMP")
+    ]
     handles += [
-        Patch(facecolor="#CFDDDF", edgecolor="#465056", linewidth=0.5, label="V1 · light"),
-        Patch(facecolor="#597988", edgecolor="#465056", linewidth=0.5, label="V2 · dark"),
+        Patch(facecolor=color, edgecolor="#465056", linewidth=0.5, label=method)
+        for method, color in COLORS.items()
+    ]
+    handles += [
+        Patch(facecolor="#CFDDDF", edgecolor="#465056",
+              linewidth=0.5, label="V1 · light"),
+        Patch(facecolor="#597988", edgecolor="#465056",
+              linewidth=0.5, label="V2 · dark"),
     ]
     return handles
+
 
 
 def safe_filename(name):
@@ -336,7 +394,7 @@ def save_individual(task_key, datasets, tables, scales):
         fig.text(0.5, 0.932, f"SCM {task_key.upper()} | Start = {START}", ha="center",
                  fontsize=9, color="#647078")
         fig.legend(handles=legend_handles(), loc="lower center", bbox_to_anchor=(0.5, 0.055),
-                   ncol=6, frameon=False, fontsize=8.5)
+                   ncol=7, frameon=False, fontsize=8.5)
         filename = f"{i:02d}_{safe_filename(dataset)}.pdf"
         fig.savefig(output / filename, bbox_inches="tight", pad_inches=0.18)
         plt.close(fig)
@@ -356,7 +414,7 @@ def save_overview(task_key, datasets, tables, scales):
     title = "Classification" if task_key == "cls" else "Regression"
     fig.suptitle(f"SCM {title} — OpenML Benchmark", fontsize=19, fontweight="semibold", y=0.994)
     fig.legend(handles=legend_handles(), loc="upper center", bbox_to_anchor=(0.5, 0.975),
-               ncol=6, frameon=False, fontsize=10)
+               ncol=7, frameon=False, fontsize=10)
     fig.subplots_adjust(left=0.015, right=0.985, top=0.94, bottom=0.045, wspace=0.05, hspace=0.10)
     fig.text(0.5, 0.025, f"Start = {START} | Mean ± Std | Metric scales shared across datasets",
              ha="center", fontsize=9, color="#647078")
@@ -384,7 +442,7 @@ def save_paper_figure(all_tables, all_scales):
         handles=legend_handles(),
         loc="lower center",
         bbox_to_anchor=(0.5, 0.045),
-        ncol=6, frameon=False, fontsize=11,
+        ncol=7, frameon=False, fontsize=11,
     )
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -428,7 +486,7 @@ def save_appendix_pdf(all_tables, all_scales):
                     handles=legend_handles(),
                     loc="lower center",
                     bbox_to_anchor=(0.5, 0.022),
-                    ncol=6, frameon=False, fontsize=8,
+                    ncol=7, frameon=False, fontsize=8,
                 )
                 pdf.savefig(fig)
                 plt.close(fig)
