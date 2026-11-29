@@ -312,6 +312,7 @@ def draw_bar(ax, theta, width, mean, std, limits, color, show_value):
                 color="#394348", zorder=12)
 
 
+
 def draw_dataset(ax, dataset, tables, scales, show_values=False):
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)
@@ -324,7 +325,7 @@ def draw_dataset(ax, dataset, tables, scales, show_values=False):
         start, end = draw_sector(ax, sector_idx, name, limits, ticks)
         bars_start = start + np.deg2rad(18)
         bars_end = end - np.deg2rad(4)
-        
+
         sector_methods = ("Baseline", *METHODS) if name == "Prediction" else tuple(METHODS)
         step = (bars_end - bars_start) / (2 * len(sector_methods))
         bar_width = step * 0.76
@@ -339,23 +340,18 @@ def draw_dataset(ax, dataset, tables, scales, show_values=False):
                 color = pastel(base_color) if version == "v1" else base_color
                 draw_bar(ax, theta, bar_width, mean, std, limits, color, show_values)
 
-        bar_width = step * 0.76
-        for method_idx, method in enumerate(METHODS):
-            for version_idx, version in enumerate(("v1", "v2")):
-                theta = bars_start + (method_idx * 2 + version_idx + 0.5) * step
-                mean = get_value(tables, dataset, method, version, mean_col)
-                std = get_value(tables, dataset, method, version, std_col)
-                color = pastel(COLORS[method]) if version == "v1" else COLORS[method]
-                draw_bar(ax, theta, bar_width, mean, std, limits, color, show_values)
     theta = np.linspace(0, 2 * np.pi, 360)
     ax.plot(theta, np.full_like(theta, R_IN), color="#526066", linewidth=1.0, zorder=15)
     ax.plot(theta, np.full_like(theta, R_IN - 0.022), color="#AAB3B6", linewidth=0.5, zorder=15)
+
     label = textwrap.wrap(str(dataset), width=12, break_long_words=True)
     if len(label) > 3:
         label = label[:3]
         label[-1] += "…"
-    ax.text(0.5, 0.5, "\n".join(label), transform=ax.transAxes, ha="center", va="center",
-            fontsize=8.2, fontweight="semibold", color="#283439", linespacing=1.12, zorder=20)
+    ax.text(0.5, 0.5, "\n".join(label), transform=ax.transAxes,
+            ha="center", va="center", fontsize=8.2,
+            fontweight="semibold", color="#283439",
+            linespacing=1.12, zorder=20)
 
 
 
