@@ -228,7 +228,7 @@ def main():
         grad_clip=1.0,
         log_every=100,
         val_loader=val_loader,
-        val_every=1000,
+        val_every=500,
         imp_trace=args.use_importance,
         trace_num_tables=10,
         save_path=save_path,
