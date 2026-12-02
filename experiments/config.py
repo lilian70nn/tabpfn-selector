@@ -184,7 +184,16 @@ CLS_DATASETS_BI = {
     "jmlr": 46979,
     "E-CommereShippingData": 46924,
     "online_shoppers_intention": 46947,
-    "in_vehicle_coupon_recommendation": 46937
+    "in_vehicle_coupon_recommendation": 46937,
+
+
+    "breast-w": 15,
+    "breast-cancer": 13,
+    "ionosphere": 59,
+    "spambase": 44,
+    "kr-vs-kp": 3,
+
+    "mushroom": 24,
 }
 
 
