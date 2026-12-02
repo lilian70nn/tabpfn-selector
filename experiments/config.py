@@ -22,7 +22,6 @@ SCM_PRIOR = {
     "binary_op_probs":(2.0, 2.0, 2.0, 1.5, 1.5),
     "ternary_op_probs": (3.0, 1.0, 1.0, 3.0, 1.5),
     "observation_type_probs": (6.5, 1.75, 1.75),
-    "latent_noise_scale": (0.0, 0.0,),
     "scale_min": 0.25,
     "scale_max": 4.0,
     "categorical_cardinalities": (2, 3, 4, 5, 6),
