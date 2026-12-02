@@ -4,7 +4,7 @@ from ..utils import make_gen, stratified_classification_split, detach_tree
 from .utils import rand, randint
 from .scm import WeightedLayeredScalarSCM
 from .observation import ScalarObservationHead
-from .priors import sample_uniform, sample_dirichlet, sample_connection_probs
+from .priors import sample_dirichlet, sample_connection_probs
 from .importance import mutual_information_importance, marginal_importance, loco_importance, permutation_importance
 
 
@@ -38,7 +38,6 @@ class SCMTask(GenerateTask):
             num_layers=3, 
             final_width=1,
             connection_probs=((0.20, 0.50), (0.40, 0.80)), 
-            latent_noise_scale=(0.0, 0.03), 
             source_prior_probs=(0.45, 0.20, 0.15, 0.05),
             arity_probs=(2.5, 4.5, 3.0), 
             unary_op_probs=(0.5, 1.5, 2.0, 2.0, 1.5, 1.0, 1.5, 0.75), 
@@ -54,6 +53,7 @@ class SCMTask(GenerateTask):
             observation_noise_scale=0.03,
             generate_importance=True,
             importance_method="eigen_90",
+            importance_methods=None,
     ):
 
         self.device = device if device is not None else torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -80,8 +80,6 @@ class SCMTask(GenerateTask):
         self.final_width = int(final_width)
 
         self.connection_probs = sample_connection_probs(connection_probs, generator=self.g_dag, device=self.device, expected_len=self.num_layers - 1)
-        self.latent_noise_scale = sample_uniform(latent_noise_scale, generator=self.g_dag, device=self.device)
-
         self.source_prior_probs = source_prior_probs
 
         self.arity_probs = sample_dirichlet(arity_probs, generator=self.g_dag, device=self.device, expected_len=3)
@@ -102,9 +100,21 @@ class SCMTask(GenerateTask):
 
         self.generate_importance = bool(generate_importance)
         self.importance_method = str(importance_method)
-        if self.importance_method not in ("gradient", "eigen_top1", "eigen_90", "mi", "marginal", "loco", "permutation"):
+        valid_methods = ("gradient", "eigen_top1", "eigen_90", "mi", "marginal", "loco", "permutation")
+        if self.importance_method not in valid_methods:
             raise ValueError(f"Unknown importance_method: {self.importance_method}")
 
+        if importance_methods is None:
+            self.importance_methods = None
+        else:
+            if isinstance(importance_methods, str):
+                raise TypeError("importance_methods must be a list or tuple of method names.")
+            self.importance_methods = tuple(dict.fromkeys(importance_methods))
+            unknown = set(self.importance_methods) - set(valid_methods)
+            if unknown:
+                raise ValueError(f"Unknown importance_methods: {sorted(unknown)}")
+
+        
         self.importance_eps = 1e-3
 
         self.observation_kwargs = dict(
@@ -175,19 +185,36 @@ class SCMTask(GenerateTask):
         return (X, feature_type, cardinality, type_ids, type_names, quality, retention, 
         prototypes, thresholds, heads, categorical_features_ok)
 
+    @staticmethod
+    def _importance_schedule(primary_method, importance_methods):
+        methods = list(dict.fromkeys(importance_methods))
+        methods = [m for m in methods if m != primary_method]
+        methods.append(primary_method)
+
+        graph_methods = {"gradient", "eigen_top1", "eigen_90"}
+        remaining = sum(m in graph_methods for m in methods)
+
+        schedule = []
+        for method in methods:
+            retain_graph = False
+            if method in graph_methods:
+                remaining -= 1
+                retain_graph = remaining > 0
+            schedule.append((method, retain_graph))
+
+        return schedule
+
     def _generate(self):
         with torch.enable_grad():
             self.scm = WeightedLayeredScalarSCM(
                 g_dag=self.g_dag, 
                 g_x=self.g_x, 
-                g_aleatoric=self.g_aleatoric,
                 num_roots=self.num_roots, 
                 num_layers=self.num_layers, 
                 hidden_width_min=self.d_min, 
                 hidden_width_max=self.d_max,
                 final_width=self.final_width, 
-                connection_probs=self.connection_probs, 
-                latent_noise_scale=self.latent_noise_scale,
+                connection_probs=self.connection_probs,
                 source_prior_probs=self.source_prior_probs, 
                 arity_probs=self.arity_probs, 
                 unary_op_probs=self.unary_op_probs,
@@ -198,7 +225,7 @@ class SCMTask(GenerateTask):
                 device=self.device,
             )
 
-            all_latents = self.scm.forward(self.n, latent_noise_scale=self.latent_noise_scale)
+            all_latents = self.scm.forward(self.n)
             flat_latents, flat_index = self._flatten(all_latents)
 
             feature_layer = len(self.scm.widths) - 2
@@ -213,23 +240,6 @@ class SCMTask(GenerateTask):
 
             eigenvalues = None
             feature_importance = None
-
-            # if self.generate_importance:
-            #     if self.importance_method == "gradient":
-            #         feature_importance = self.scm.compute_node_influence(
-            #             all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0
-            #         )
-
-            #     elif self.importance_method == "eigen_top1":
-            #         feature_importance, eigenvalues, _, _ = self.scm.compute_eigen_importance(
-            #             all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, top_k=1
-            #         )
-
-            #     elif self.importance_method == "eigen_90":
-            #         feature_importance, eigenvalues, _, _ = self.scm.compute_eigen_importance(
-            #             all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, energy_threshold=0.9,
-            #         )
-
 
         (X_clean, feature_type, cardinality, type_ids, type_names, quality, 
         feature_retention, prototypes, thresholds, heads, categorical_features_ok) = self._observe_features(flat_latents, feature_ids)
@@ -283,76 +293,94 @@ class SCMTask(GenerateTask):
             test_idx = order[-n_test:]
 
         pre_importance_valid = categorical_features_ok and target_ok
-
-        if self.generate_importance and pre_importance_valid:
-
-            if self.importance_method == "gradient":
-                with torch.enable_grad():
-                    feature_importance = self.scm.compute_node_influence(
-                        all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0,
-                    )
-
-            elif self.importance_method == "eigen_top1":
-                with torch.enable_grad():
-                    feature_importance, eigenvalues, _, _ = self.scm.compute_eigen_importance(
-                        all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, top_k=1,
-                    )
-
-            elif self.importance_method == "eigen_90":
-                with torch.enable_grad():
-                    feature_importance, eigenvalues, _, _ = self.scm.compute_eigen_importance(
-                        all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, energy_threshold=0.9,
-                    )
-
-            elif self.importance_method in ("mi", "marginal", "loco", "permutation"):
-                X_train_imp = X_observed[train_idx]
-                X_test_imp = X_observed[test_idx]
-                y_train_imp = y[train_idx]
-                y_test_imp = y[test_idx]
-
-                if self.importance_method == "mi":
-                    feature_importance = mutual_information_importance(
-                        X_train_imp, y_train_imp, feature_type, self.num_classes, seed=self.x_seed
-                    )
-                elif self.importance_method == "marginal":
-                    feature_importance = marginal_importance(
-                        X_train_imp, y_train_imp, X_test_imp, y_test_imp, feature_type, self.num_classes
-                    )
-                elif self.importance_method == "loco":
-                    feature_importance = loco_importance(
-                        X_train_imp, y_train_imp, X_test_imp, y_test_imp, feature_type, self.num_classes
-                    )
-                elif self.importance_method == "permutation":
-                    feature_importance = permutation_importance(
-                        X_train_imp, y_train_imp, X_test_imp, y_test_imp, feature_type, self.num_classes, seed=self.x_seed
-                    )
-                
-
-                feature_importance = torch.tensor(feature_importance, device=self.device, dtype=torch.float32)
-
-            if self.importance_method in ("gradient", "eigen_top1", "eigen_90"):
-                feature_importance = feature_importance * feature_retention
-
+        multi = self.importance_methods is not None
+        feature_importances = {} if multi else None
+        importance_results_ok = {} if multi else None
+        importance_errors = {} if multi else None
 
         if not self.generate_importance:
-            feature_importance = None
             importance_ok = True
-
         elif not pre_importance_valid:
-            feature_importance = None
             importance_ok = False
 
         else:
-            feature_importance = torch.nan_to_num(feature_importance, nan=0.0, posinf=0.0, neginf=0.0)
-            importance_ok = bool(feature_importance.max() >= self.importance_eps and feature_importance.sum() > 1e-12)
-            feature_importance = feature_importance / feature_importance.sum().clamp_min(1e-12)
+            if multi:
+                schedule = self._importance_schedule(self.importance_method, self.importance_methods)
+            else:
+                schedule = [(self.importance_method, False)]
 
+            for method, retain_graph in schedule:
+                method_eigenvalues = None
+                try:
+                    if method == "gradient":
+                        with torch.enable_grad():
+                            importance = self.scm.compute_node_influence(all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, retain_graph=retain_graph)
+                    elif method == "eigen_top1":
+                        with torch.enable_grad():
+                            importance, method_eigenvalues, _, _ = self.scm.compute_eigen_importance(all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, top_k=1, retain_graph=retain_graph)
+                    elif method == "eigen_90":
+                        with torch.enable_grad():
+                            importance, method_eigenvalues, _, _ = self.scm.compute_eigen_importance(all_latents=all_latents, node_indices=selected_node_indices, target_node_idx=0, energy_threshold=0.9, retain_graph=retain_graph,)
+                    else:
+                        X_train_imp = X_observed[train_idx]
+                        X_test_imp = X_observed[test_idx]
+                        y_train_imp = y[train_idx]
+                        y_test_imp = y[test_idx]
 
-        is_valid = categorical_features_ok and target_ok and importance_ok
+                        if method == "mi":
+                            importance = mutual_information_importance(X_train_imp, y_train_imp, feature_type, self.num_classes, seed=self.x_seed)
+                        elif method == "marginal":
+                            importance = marginal_importance(
+                                X_train_imp, y_train_imp,
+                                X_test_imp, y_test_imp,
+                                feature_type, self.num_classes
+                            )
+                        elif method == "loco":
+                            importance = loco_importance(
+                                X_train_imp, y_train_imp,
+                                X_test_imp, y_test_imp,
+                                feature_type, self.num_classes
+                            )
+                        elif method == "permutation":
+                            importance = permutation_importance(
+                                X_train_imp, y_train_imp,
+                                X_test_imp, y_test_imp,
+                                feature_type, self.num_classes,
+                                seed=self.x_seed
+                            )
+
+                        importance = torch.tensor(importance, device=self.device, dtype=torch.float32)
+
+                    if method in ("gradient", "eigen_top1", "eigen_90"):
+                        importance = importance * feature_retention
+
+                    importance = torch.nan_to_num(importance, nan=0.0, posinf=0.0, neginf=0.0)
+                    method_ok = bool(importance.max() >= self.importance_eps and importance.sum() > 1e-12)
+                    importance = importance / importance.sum().clamp_min(1e-12)
+
+                except Exception as exc:
+                    if not multi or method == self.importance_method:
+                        raise
+
+                    feature_importances[method] = None
+                    importance_results_ok[method] = False
+                    importance_errors[method] = f"{type(exc).__name__}: {exc}"
+                    continue
+
+                if multi:
+                    feature_importances[method] = importance
+                    importance_results_ok[method] = method_ok
+
+                if method == self.importance_method:
+                    feature_importance = importance
+                    importance_ok = method_ok
+                    eigenvalues = method_eigenvalues
+
+        is_valid = categorical_features_ok and target_ok
+
 
         info = {
             "sampled_connection_probs": torch.tensor(self.connection_probs, device=self.device, dtype=torch.float32),
-            "sampled_latent_noise_scale": torch.tensor(self.latent_noise_scale, device=self.device, dtype=torch.float32),
             "sampled_arity_probs": self.arity_probs,
             "sampled_unary_op_probs": self.unary_op_probs,
             "sampled_binary_op_probs": self.binary_op_probs,
@@ -391,7 +419,13 @@ class SCMTask(GenerateTask):
 
             "target_latent_train": target_latent[train_idx, 0],
             "target_latent_test": target_latent[test_idx, 0],
+
         }
+
+        if multi:
+            info["feature_importances"] = feature_importances
+            info["importance_results_ok"] = importance_results_ok
+            info["importance_errors"] = importance_errors
 
         self.feature_type = feature_type
         self.cardinality = cardinality

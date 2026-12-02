@@ -41,17 +41,17 @@ def _build_preprocessor(feature_type, columns=None):
     return ColumnTransformer(transformers, remainder="drop")
 
 
-def _fit_score(X_train, y_train, X_test, y_test, feature_type, num_classes, columns=None):
-    preprocessor = _build_preprocessor(feature_type, columns)
+# def _fit_score(X_train, y_train, X_test, y_test, feature_type, num_classes, columns=None):
+#     preprocessor = _build_preprocessor(feature_type, columns)
 
-    if num_classes is None:
-        model = Pipeline([("preprocess", preprocessor), ("model", LinearRegression())])
-        model.fit(X_train, y_train)
-        return r2_score(y_test, model.predict(X_test))
+#     if num_classes is None:
+#         model = Pipeline([("preprocess", preprocessor), ("model", LinearRegression())])
+#         model.fit(X_train, y_train)
+#         return r2_score(y_test, model.predict(X_test))
 
-    model = Pipeline([("preprocess", preprocessor), ("model", LogisticRegression(max_iter=1000))])
-    model.fit(X_train, y_train.astype(np.int64))
-    return balanced_accuracy_score(y_test.astype(np.int64), model.predict(X_test))
+#     model = Pipeline([("preprocess", preprocessor), ("model", LogisticRegression(max_iter=1000))])
+#     model.fit(X_train, y_train.astype(np.int64))
+#     return balanced_accuracy_score(y_test.astype(np.int64), model.predict(X_test))
 
 
 def mutual_information_importance(X_train, y_train, feature_type, num_classes, seed=0):

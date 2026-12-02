@@ -404,7 +404,7 @@ class ScalarLayerConnection:
                 scale_min=scale_min, scale_max=scale_max
             )
 
-    def __call__(self, parent_latents, generator, latent_noise_scale=0.0):
+    def __call__(self, parent_latents):
         children = []
         n = parent_latents[0].shape[0]
 
@@ -427,10 +427,6 @@ class ScalarLayerConnection:
             if not torch.isfinite(value).all():
                 raise RuntimeError(f"Child {child} produced non-finite values.")
 
-            if latent_noise_scale > 0:
-                noise = torch.randn(value.shape, generator=generator, device=self.device, dtype=value.dtype)
-                value = value + float(latent_noise_scale) * noise
-
             value = standardize(value, dim=0)
             children.append(value)
 
@@ -447,14 +443,12 @@ class WeightedLayeredScalarSCM:
             self,
             g_dag,
             g_x,
-            g_aleatoric,
             num_roots=4,
             num_layers=5,
             hidden_width_min=8,
             hidden_width_max=12,
             final_width=1,
             connection_probs=(0.30, 0.45, 0.65, 0.85),
-            latent_noise_scale=0.03,
             source_prior_probs=(0.45, 0.20, 0.15, 0.05),
             arity_probs=(0.25, 0.45, 0.30),
             unary_op_probs=(0.05, 0.15, 0.20, 0.20, 0.15, 0.10, 0.15),
@@ -468,7 +462,6 @@ class WeightedLayeredScalarSCM:
         self.device = device if device is not None else torch.device("cpu")
         self.g_dag = g_dag
         self.g_x = g_x
-        self.g_aleatoric = g_aleatoric
 
         self.num_roots = int(num_roots)
         self.num_layers = int(num_layers)
@@ -476,7 +469,6 @@ class WeightedLayeredScalarSCM:
         self.hidden_width_max = int(hidden_width_max)
         self.final_width = int(final_width)
         self.connection_probs = tuple(float(p) for p in connection_probs)
-        self.latent_noise_scale = float(latent_noise_scale)
 
         if len(self.connection_probs) != self.num_layers - 1:
             raise ValueError("connection_probs must contain num_layers - 1 values.")
@@ -509,13 +501,12 @@ class WeightedLayeredScalarSCM:
             )
             self.connections.append(connection)
 
-    def forward(self, n_samples, latent_noise_scale=None):
+    def forward(self, n_samples):
         current = [sample_latent(n_samples, self.source_prior_probs, self.g_x, self.device) for _ in range(self.num_roots)]
         all_latents = [current]
-        noise_scale = self.latent_noise_scale if latent_noise_scale is None else float(latent_noise_scale)
 
         for connection in self.connections:
-            current = connection(current, generator=self.g_aleatoric, latent_noise_scale=noise_scale)
+            current = connection(current)
             all_latents.append(current)
 
         return all_latents
@@ -539,7 +530,7 @@ class WeightedLayeredScalarSCM:
 
         return influence
 
-    def compute_node_influence(self, all_latents, node_indices, target_node_idx=0):
+    def compute_node_influence(self, all_latents, node_indices, target_node_idx=0, retain_graph=False):
         """
         Scale-normalized local functional influence.
         strength_j = E[|d target / d node_j|] * std(node_j) / std(target)
@@ -551,7 +542,7 @@ class WeightedLayeredScalarSCM:
             outputs=target,
             inputs=nodes,
             grad_outputs=torch.ones_like(target),
-            retain_graph=False,
+            retain_graph=retain_graph,
             allow_unused=True
         )
 
@@ -575,7 +566,7 @@ class WeightedLayeredScalarSCM:
         return torch.stack(strengths)
 
 
-    def compute_eigen_importance(self, all_latents, node_indices, target_node_idx=0, top_k=None, energy_threshold=None):
+    def compute_eigen_importance(self, all_latents, node_indices, target_node_idx=0, top_k=None, energy_threshold=None, retain_graph=False):
         """
         Feature importance from the eigenspectrum of the gradient second-moment matrix.
 
@@ -612,7 +603,7 @@ class WeightedLayeredScalarSCM:
             outputs=target,
             inputs=nodes,
             grad_outputs=torch.ones_like(target),
-            retain_graph=False,
+            retain_graph=retain_graph,
             allow_unused=True,
         )
 
