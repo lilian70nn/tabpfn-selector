@@ -89,8 +89,6 @@ def select_config(study, storage, engine, study_name, root, owner, job_id, sampl
     return None
 
 
-
-
 def export_results(engine, study_name, root, fixed_args):
     with engine.connect() as conn:
         conn.execute(sa.text("SELECT pg_advisory_lock(hashtext(:name))"), {"name": study_name + "_csv"})
@@ -105,6 +103,7 @@ def export_results(engine, study_name, root, fixed_args):
                 data = json.loads(item["metrics_json"])
                 record = {"trial": item["trial_number"], **fixed_args, **params,
                           "m": round(params["k"] * params["ffn_ratio"]),
+                          "num_params": data.get("num_params"),
                           "best_step": data["best_step"], "checkpoint": str(Path(item["output_path"]) / "best_ckpt.pt")}
                 record.update({f"val_{k}": v for k, v in data["val_metrics"].items()})
                 records.append(record)
@@ -199,6 +198,7 @@ def main():
         print(f"[start] trial={trial.number} params={params}", flush=True)
         try:
             model = TabularPFNModel(**model_kwargs)
+            num_params = sum(p.numel() for p in model.parameters())
             optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=1e-2)
             heartbeat.start()
 
@@ -212,7 +212,8 @@ def main():
 
             ckpt = torch.load(output_path / "best_ckpt.pt", map_location="cpu", weights_only=True)
             metrics = {k: float(v) for k, v in ckpt["val_metrics"].items()}
-            details = {"best_step": int(ckpt["step"]), "val_metrics": metrics}
+            details = {"best_step": int(ckpt["step"]), "val_metrics": metrics, "num_params": num_params}
+            trial.set_user_attr("num_params", num_params)
 
             for name, value in metrics.items():
                 trial.set_user_attr(name, value)
