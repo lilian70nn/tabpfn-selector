@@ -208,6 +208,8 @@ def main():
             run_name = f"{args.prior}_{args.task_kind}_wo_imp_epoch{args.epochs:g}"
 
         run_name += f"_{args.backbone_version}"
+        if args.task_kind == "classification":
+            run_name += "_binary"
 
         save_path = Path(__file__).resolve().parents[2] / "results" / "training" / run_name
     else:
