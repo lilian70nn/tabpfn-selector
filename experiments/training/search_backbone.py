@@ -34,6 +34,7 @@ def parse_args():
     parser.add_argument("--importance-start-frac", type=float, default=0.0)
     parser.add_argument("--epochs", type=float, default=1.0)
     parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--val-every", type=int, default=500)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-trials", type=int, default=20)
     parser.add_argument("--min-remaining-hours", type=float, default=4.0)
@@ -153,7 +154,7 @@ def main():
         "backbone_version": args.backbone_version, "prior": args.prior, "task_kind": args.task_kind,
         "use_importance": args.use_importance, "importance_method": args.importance_method,
         "importance_weight": args.importance_weight, "importance_start_frac": args.importance_start_frac,
-        "epochs": args.epochs, "batch_size": args.batch_size, "seed": args.seed,
+        "epochs": args.epochs, "batch_size": args.batch_size, "seed": args.seed, "val_every": args.val_every,
     }
     space = {"depth": DEPTH_CHOICES, "k": K_CHOICES, "n_heads": N_HEADS_CHOICES, "ffn_ratio": FFN_RATIO_CHOICES}
     fingerprint = config_key({"fixed": fixed_args, "space": space})[:12]
@@ -231,7 +232,7 @@ def main():
                 model=model, train_loader=train_loader, optimizer=optimizer, device=device,
                 steps=steps, importance_weight=args.importance_weight if args.use_importance else None,
                 importance_start_frac=args.importance_start_frac, grad_clip=1.0,
-                log_every=100, val_loader=val_loader, val_every=min(1000,steps),
+                log_every=100, val_loader=val_loader, val_every=min(args.val_every,steps),
                 best_metric="pred_loss", imp_trace=False, save_path=output_path,
             )
 
