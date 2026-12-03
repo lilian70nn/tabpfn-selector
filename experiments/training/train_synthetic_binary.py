@@ -231,6 +231,7 @@ def main():
         val_every=500,
         imp_trace=args.use_importance,
         trace_num_tables=10,
+        snapshot_epochs=True,
         save_path=save_path,
     )
 
