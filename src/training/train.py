@@ -3,6 +3,7 @@ from pathlib import Path
 from src.training.helper import move_batch_to_device, infer_loader_use_selector
 from src.training.eval import evaluate_synthetic
 import torch
+import shutil
 
 
 def train_synthetic(
@@ -20,6 +21,7 @@ def train_synthetic(
     best_metric="pred_loss",
     imp_trace=True,
     trace_num_tables=10,
+    snapshot_epochs=False,
     save_path=None,
 ):
     model.to(device)
@@ -240,4 +242,11 @@ def train_synthetic(
                         trace_line(f"[imp_score] step={step} table={table_idx} layer={layer_idx} d={d} values={score_str}")
 
             model.train()
+
+        if snapshot_epochs and step % len(train_loader) == 0 and best_ckpt_path is not None and best_ckpt_path.is_file():
+            epoch = step // len(train_loader)
+            snapshot_dir = save_dir / "snapshot_epochs"
+            snapshot_dir.mkdir(exist_ok=True)
+            shutil.copy2(best_ckpt_path, snapshot_dir / f"epoch{epoch}_ckpt.pt")
+            log_line(f"[snapshot] Epoch {epoch}: copied best_ckpt.pt")
 
