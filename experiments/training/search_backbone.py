@@ -231,7 +231,7 @@ def main():
                 model=model, train_loader=train_loader, optimizer=optimizer, device=device,
                 steps=steps, importance_weight=args.importance_weight if args.use_importance else None,
                 importance_start_frac=args.importance_start_frac, grad_clip=1.0,
-                log_every=100, val_loader=val_loader, val_every=1000,
+                log_every=100, val_loader=val_loader, val_every=min(1000,steps),
                 best_metric="pred_loss", imp_trace=False, save_path=output_path,
             )
 
