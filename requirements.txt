@@ -8,3 +8,6 @@ tqdm
 openml
 jupyter
 ipykernel
+optuna
+sqlalchemy
+psycopg2-binary
