@@ -245,8 +245,8 @@ def train_synthetic(
 
         if snapshot_epochs and step % len(train_loader) == 0 and best_ckpt_path is not None and best_ckpt_path.is_file():
             epoch = step // len(train_loader)
-            snapshot_dir = save_dir / "snapshot_epochs"
-            snapshot_dir.mkdir(exist_ok=True)
-            shutil.copy2(best_ckpt_path, snapshot_dir / f"epoch{epoch}_ckpt.pt")
+            snapshot_dir = save_dir / "snapshot_epochs" / f"epoch{epoch}"
+            snapshot_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(best_ckpt_path, snapshot_dir / "best_ckpt.pt")
             log_line(f"[snapshot] Epoch {epoch}: copied best_ckpt.pt")
 
