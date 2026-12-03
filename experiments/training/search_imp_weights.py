@@ -7,12 +7,15 @@ from pathlib import Path
 
 import optuna
 import sqlalchemy as sa
+import tempfile
 import torch
 from optuna.trial import TrialState
 
 from experiments.training.hp_search_utils import (
-    CLAIMS, make_loaders, config_key, setup_database, reserve_config,
-    update_claim, heartbeat_loop, recover_interrupted, remaining_seconds,
+    CLAIMS, SQLITE_TIMEOUT, make_loaders, config_key,
+    setup_database, reserve_config, update_claim,
+    heartbeat_loop, recover_interrupted, remaining_seconds,
+    write_transaction, retry_on_locked,
 )
 from src.model.tabpfn import TabularPFNModel
 from src.training.train import train_synthetic
@@ -34,8 +37,7 @@ def parse_args():
     parser.add_argument("--n-trials", type=int, default=20)
     parser.add_argument("--val-every", type=int, default=1000)
     parser.add_argument("--min-remaining-hours", type=float, default=4.0)
-    parser.add_argument("--save-root", type=Path, default=Path(__file__).resolve().parents[1] / "results/hp_search/weights")
-    parser.add_argument("--storage-url", default=os.environ.get("OPTUNA_STORAGE_URL"))
+    parser.add_argument("--save-root", type=Path, default=Path(__file__).resolve().parents[2] / "results/hp_search/weights")
     args = parser.parse_args()
     args.use_importance = True
     return args
@@ -69,44 +71,52 @@ def select_config(study, engine, study_name, root, owner, job_id, args):
     return None
 
 
+@retry_on_locked
 def export_results(engine, study_name, root):
-    with engine.connect() as conn:
-        conn.execute(sa.text("SELECT pg_advisory_lock(hashtext(:name))"), {"name": study_name + "_csv"})
+    with write_transaction(engine) as conn:
+        rows = conn.execute(sa.select(CLAIMS).where(
+            CLAIMS.c.study_name == study_name,
+            CLAIMS.c.status == "COMPLETE"
+        )).mappings().all()
+
+        records = []
+        for item in rows:
+            params = json.loads(item["params_json"])
+            data = json.loads(item["metrics_json"])
+            record = {
+                "trial": item["trial_number"], **params,
+                "best_step": data["best_step"],
+                "checkpoint": str(Path(item["output_path"]) / "best_ckpt.pt"),
+            }
+            record.update({f"val_{k}": v for k, v in data["val_metrics"].items()})
+            records.append(record)
+
+        records.sort(key=lambda x: x["trial"])
+        fields = list(dict.fromkeys(key for record in records for key in record))
+        temp_path = None
+
         try:
-            rows = conn.execute(sa.select(CLAIMS).where(
-                CLAIMS.c.study_name == study_name, CLAIMS.c.status == "COMPLETE"
-            )).mappings().all()
-
-            records = []
-            for item in rows:
-                params = json.loads(item["params_json"])
-                data = json.loads(item["metrics_json"])
-                record = {
-                    "trial": item["trial_number"], **params,
-                    "best_step": data["best_step"],
-                    "checkpoint": str(Path(item["output_path"]) / "best_ckpt.pt"),
-                }
-                record.update({f"val_{k}": v for k, v in data["val_metrics"].items()})
-                records.append(record)
-
-            records.sort(key=lambda x: x["trial"])
-            fields = list(dict.fromkeys(key for record in records for key in record))
-            temp_path = root / f".results_{os.getpid()}.csv"
-
-            with open(temp_path, "w", newline="") as file:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                newline="",
+                dir=root,
+                prefix=".results_",
+                suffix=".csv",
+                delete=False,
+            ) as file:
+                temp_path = Path(file.name)
                 writer = csv.DictWriter(file, fieldnames=fields)
                 writer.writeheader()
                 writer.writerows(records)
 
             os.replace(temp_path, root / "results.csv")
-        finally:
-            conn.execute(sa.text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": study_name + "_csv"})
 
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
 def main():
     args = parse_args()
-    if not args.storage_url or not args.storage_url.startswith(("postgresql://", "postgresql+")):
-        raise ValueError("Provide a shared PostgreSQL URL using --storage-url or OPTUNA_STORAGE_URL.")
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required for this training script.")
     if not 0 <= args.weight_min < args.weight_max:
@@ -138,10 +148,15 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
 
     (root / "search_config.json").write_text(json.dumps({"fixed": fixed_args, "space": space}, indent=2))
-    engine = sa.create_engine(args.storage_url, pool_pre_ping=True)
+    db_path = root / "study.db"
+    storage_url = f"sqlite:///{db_path.resolve()}"
+    engine = sa.create_engine(storage_url, connect_args={"timeout": SQLITE_TIMEOUT}, poolclass=sa.pool.NullPool,)
     setup_database(engine)
 
-    storage = optuna.storages.RDBStorage(url=args.storage_url)
+    storage = optuna.storages.RDBStorage(
+        url=storage_url,
+        engine_kwargs={"connect_args": {"timeout": SQLITE_TIMEOUT}, "poolclass": sa.pool.NullPool,},
+    )
     job_id = os.environ.get("SLURM_JOB_ID", "")
     sampler_seed = (args.seed + int(job_id or 0) + os.getpid()) % (2**32)
     sampler = optuna.samplers.TPESampler(seed=sampler_seed, constant_liar=True)

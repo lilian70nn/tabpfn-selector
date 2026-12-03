@@ -11,6 +11,8 @@ import torch
 from optuna.trial import TrialState
 from torch.utils.data import DataLoader
 import sqlalchemy as sa
+from contextlib import contextmanager
+from functools import wraps
 
 from experiments.config import SCM_PRIOR, LINEAR_PRIOR
 from src.data.datasets import SyntheticTaskDataset
@@ -18,6 +20,9 @@ from src.data.scm_task_v2.task import SCMTask
 from src.data.linear_task import LinearTask
 from src.data.collate import collate_tasks
 
+
+SQLITE_TIMEOUT = 60.0
+SQLITE_MAX_RETRIES = 5
 
 METADATA = sa.MetaData()
 CLAIMS = sa.Table(
@@ -68,62 +73,120 @@ def config_key(params):
     data = json.dumps(params, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
 
+def retry_on_locked(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        for attempt in range(SQLITE_MAX_RETRIES):
+            try:
+                return func(*args, **kwargs)
+            except sa.exc.OperationalError as exc:
+                message = str(exc).lower()
+                if ("database is locked" not in message and "database is busy" not in message and "database table is locked" not in message):
+                    raise
+                if attempt == SQLITE_MAX_RETRIES - 1:
+                    raise
+                delay = min(2 ** attempt, 30)
+                print(f"[database locked] retrying in {delay}s", flush=True,)
+                time.sleep(delay)
+    return wrapper
+
+
+@contextmanager
+def write_transaction(engine):
+    with engine.connect() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+
+@retry_on_locked
 def setup_database(engine):
-    with engine.begin() as conn:
-        conn.execute(sa.text("SELECT pg_advisory_xact_lock(73584201)"))
+    with write_transaction(engine) as conn:
         METADATA.create_all(conn)
 
+@retry_on_locked
 def reserve_config(engine, study_name, params, trial, owner, job_id, output_path):
     key = config_key(params)
     now = time.time()
-    values = dict(study_name=study_name, config_key=key, params_json=json.dumps(params),
-                  status="RUNNING", trial_number=trial.number, owner=owner, slurm_job_id=job_id,
-                  heartbeat=now, output_path=str(output_path), metrics_json=None)
-    try:
-        with engine.begin() as conn:
-            row = conn.execute(sa.select(CLAIMS).where(
-                CLAIMS.c.study_name == study_name, CLAIMS.c.config_key == key
-            ).with_for_update()).mappings().first()
 
+    values = dict(
+        study_name=study_name,
+        config_key=key,
+        params_json=json.dumps(params),
+        status="RUNNING",
+        trial_number=trial.number,
+        owner=owner,
+        slurm_job_id=job_id,
+        heartbeat=now,
+        output_path=str(output_path),
+        metrics_json=None,
+    )
+
+    try:
+        with write_transaction(engine) as conn:
+            row = conn.execute(
+                sa.select(CLAIMS).where(CLAIMS.c.study_name == study_name, CLAIMS.c.config_key == key,)
+            ).mappings().first()
             if row is None:
                 conn.execute(sa.insert(CLAIMS).values(**values))
                 return True
-
             if row["status"] != "FAILED":
                 return False
-
-            conn.execute(sa.update(CLAIMS).where(
-                CLAIMS.c.study_name == study_name, CLAIMS.c.config_key == key
-            ).values(**values))
+            conn.execute(
+                sa.update(CLAIMS).where(CLAIMS.c.study_name == study_name, CLAIMS.c.config_key == key,).values(**values)
+            )
             return True
     except sa.exc.IntegrityError:
         return False
 
-def update_claim(engine, study_name, params, owner, status, metrics=None):
-    with engine.begin() as conn:
-        result = conn.execute(sa.update(CLAIMS).where(
-            CLAIMS.c.study_name == study_name,
-            CLAIMS.c.config_key == config_key(params),
-            CLAIMS.c.owner == owner,
-            CLAIMS.c.status == "RUNNING",
-        ).values(status=status, heartbeat=time.time(),
-                 metrics_json=json.dumps(metrics) if metrics is not None else None))
+@retry_on_locked
+def update_claim(
+    engine, study_name, params, owner,
+    status, metrics=None
+):
+    with write_transaction(engine) as conn:
+        result = conn.execute(
+            sa.update(CLAIMS).where(
+                CLAIMS.c.study_name == study_name,
+                CLAIMS.c.config_key == config_key(params),
+                CLAIMS.c.owner == owner,
+                CLAIMS.c.status == "RUNNING",
+            ).values(
+                status=status,
+                heartbeat=time.time(),
+                metrics_json=(json.dumps(metrics) if metrics is not None else None),
+            )
+        )
         if result.rowcount != 1:
             raise RuntimeError("Configuration ownership was lost.")
+
+
+@retry_on_locked
+def update_heartbeat(engine, study_name, params, owner):
+    with write_transaction(engine) as conn:
+        conn.execute(
+            sa.update(CLAIMS).where(
+                CLAIMS.c.study_name == study_name,
+                CLAIMS.c.config_key == config_key(params),
+                CLAIMS.c.owner == owner,
+                CLAIMS.c.status == "RUNNING",
+            ).values(
+                heartbeat=time.time()
+            )
+        )
 
 
 def heartbeat_loop(engine, study_name, params, owner, stop_event):
     while not stop_event.wait(60):
         try:
-            with engine.begin() as conn:
-                conn.execute(sa.update(CLAIMS).where(
-                    CLAIMS.c.study_name == study_name,
-                    CLAIMS.c.config_key == config_key(params),
-                    CLAIMS.c.owner == owner,
-                    CLAIMS.c.status == "RUNNING",
-                ).values(heartbeat=time.time()))
+            update_heartbeat(engine, study_name, params, owner)
         except Exception as exc:
             print(f"[heartbeat warning] {exc}", flush=True)
+
 
 def slurm_job_finished(job_id):
     if not job_id:
