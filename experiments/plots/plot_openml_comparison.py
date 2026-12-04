@@ -38,6 +38,13 @@ DATASETS = {
     "mushroom": 24,
 }
 
+DISPLAY_NAMES = {
+    "blood-transfusion-service-center": "blood-transfusion",
+    "hazelnut-spread-contaminant-detection": "hazelnut-spread",
+    "in_vehicle_coupon_recommendation": "in-vehicle-coupon",
+    "polish_companies_bankruptcy": "polish-bankruptcy",
+}
+
 MODELS = {
     "linear_v2": "linear_classification_w_imp_start0.3_epoch4_v2",
     "scm_v2": "scm_classification_mi_w_imp_start0.3_epoch4_v2",
@@ -68,8 +75,8 @@ MARKERS = {
 
 METRICS = {
     "prediction": ("prediction_mean", "prediction_std", "Prediction (Accuracy)"),
-    "stability": ("importance_ranking_stability", None, "Ranking Stability"),
-    "agreement": ("mean_reference_agreement_mean", "mean_reference_agreement_std", "Reference Agreement"),
+    "stability": ("importance_ranking_stability", None, "Importance Ranking Stability"),
+    "agreement": ("mean_reference_agreement_mean", "mean_reference_agreement_std", "Mean-Reference Agreement"),
 }
 
 COMPARISONS = [
@@ -201,7 +208,7 @@ def plot_panel(ax, data, model_a, model_b, metric, xlim, show_labels):
     ax.set_xlim(*xlim)
     ax.set_ylim(len(DATASETS) - 0.5, -0.5)
     ax.set_yticks(y)
-    ax.set_yticklabels(list(DATASETS) if show_labels else [""] * len(DATASETS))
+    ax.set_yticklabels([DISPLAY_NAMES.get(name, name) for name in DATASETS] if show_labels else [""] * len(DATASETS))
     ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
 
     ax.grid(axis="x", color="#E4E7EB", linewidth=0.8)
@@ -240,13 +247,13 @@ def plot_comparison():
             if row == 0:
                 ax.set_title(METRICS[metric][2], fontsize=11, fontweight="semibold", pad=10)
 
-    fig.subplots_adjust(left=0.25, right=0.985, top=0.92, bottom=0.055, wspace=0.13, hspace=0.35)
+    fig.subplots_adjust(left=0.20, right=0.985, top=0.92, bottom=0.055, wspace=0.13, hspace=0.25)
 
     # Row headings
     for row, (comparison, _, _) in enumerate(COMPARISONS):
         pos = axes[row, 0].get_position()
         fig.text(
-            0.25, pos.y1 + (0.045 if row == 0 else 0.018),
+            0.20, pos.y1 + (0.045 if row == 0 else 0.018),
             f"({chr(97 + row)}) {comparison}",
             fontsize=12, fontweight="semibold", ha="left",
         )
@@ -263,9 +270,9 @@ def plot_comparison():
     ]
 
     fig.legend(
-        handles=legend_handles, loc="lower center",
-        bbox_to_anchor=(0.60, 0.012), ncol=4, frameon=False,
-        handlelength=1.5, columnspacing=2.0,
+        handles=legend_handles, loc="center",
+        ncol=1, frameon=False, fontsize=11,
+        handlelength=2.0, labelspacing=1.5,
     )
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
