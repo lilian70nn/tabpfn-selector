@@ -269,7 +269,7 @@ def plot_comparison():
         for model in ("linear_v2", "scm_v1", "scm_v2_no_imp", "scm_v2")
     ]
 
-    fig.legend(
+    axes[2, 1].legend(
         handles=legend_handles, loc="center",
         ncol=1, frameon=False, fontsize=11,
         handlelength=2.0, labelspacing=1.5,
