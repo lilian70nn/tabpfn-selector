@@ -73,9 +73,9 @@ METRICS = {
 }
 
 COMPARISONS = [
-    ("Training Prior", "linear_v2", "scm_v2"),
-    ("Backbone Architecture", "scm_v1", "scm_v2"),
-    ("Importance Supervision", "scm_v2_no_imp", "scm_v2"),
+    ("Model: V2, Prior: Linear → SCM", "linear_v2", "scm_v2"),
+    ("Prior: SCM, Model: V1 → V2", "scm_v1", "scm_v2"),
+    ("Model: V2, Prior: SCM, Importance: Without → With", "scm_v2_no_imp", "scm_v2"),
 ]
 
 plt.rcParams.update({
@@ -148,8 +148,9 @@ def get_axis_limits(data, metric):
         mean_a, std_a, mean_b, std_b, valid = get_paired_values(data, model_a, model_b, metric)
 
         for means, stds in [(mean_a, std_a), (mean_b, std_b)]:
-            means = means[valid]
-            stds = np.nan_to_num(stds[valid], nan=0.0)
+            available = np.isfinite(means)
+            means = means[available]
+            stds = np.nan_to_num(stds[available], nan=0.0)
 
             values.extend(means - stds)
             values.extend(means + stds)
@@ -183,15 +184,18 @@ def plot_panel(ax, data, model_a, model_b, metric, xlim, show_labels):
     y = np.arange(len(DATASETS))
 
     for i in range(len(DATASETS)):
-        if not valid[i]:
-            continue
+        has_a = np.isfinite(mean_a[i])
+        has_b = np.isfinite(mean_b[i])
 
-        # Both models are placed at exactly the same y-coordinate.
-        ax.plot([mean_a[i], mean_b[i]], [y[i], y[i]],
-                color="#A0A0A0", linewidth=1.2, zorder=2)
+        if has_a and has_b:
+            ax.plot([mean_a[i], mean_b[i]], [y[i], y[i]],
+                    color="#A0A0A0", linewidth=1.2, zorder=2)
 
-        plot_point(ax, mean_a[i], y[i], std_a[i], model_a)
-        plot_point(ax, mean_b[i], y[i], std_b[i], model_b)
+        if has_a:
+            plot_point(ax, mean_a[i], y[i], std_a[i], model_a)
+
+        if has_b:
+            plot_point(ax, mean_b[i], y[i], std_b[i], model_b)
 
     # Panel formatting
     ax.set_xlim(*xlim)
