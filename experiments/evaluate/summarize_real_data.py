@@ -71,7 +71,7 @@ for directory in sorted(ROOT.glob("*/openml_eval")):
     metrics = load(directory, "metrics_each_repeat")
     importance = load(directory, "importance_each_repeat")
     intervention = load(directory, "topk_intervention")
-    metric = "balanced_accuracy" if task == "classification" else "r2"
+    metric = "accuracy" if task == "classification" else "r2"
     rows = []
 
     for _, item in summary.iterrows():
@@ -94,6 +94,8 @@ for directory in sorted(ROOT.glob("*/openml_eval")):
             "dataset": dataset,
             "prediction_mean": item[f"{metric}_mean"],
             "prediction_std": item[f"{metric}_std"],
+            "auc_mean": item["auc_mean"] if task == "classification" else np.nan,
+            "auc_std": item["auc_std"] if task == "classification" else np.nan,
             "mean_reference_agreement_mean": agreement_mean,
             "mean_reference_agreement_std": agreement_std,
             "importance_ranking_stability": stability,
