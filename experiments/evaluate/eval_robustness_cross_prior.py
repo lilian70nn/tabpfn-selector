@@ -17,15 +17,15 @@ from experiments.config import SCM_PRIOR, LINEAR_PRIOR
 
 
 ROOT = Path("results/training")
-OUTPUT_PATH = Path("results/evaluation/robustness_cross_prior_v2.csv")
+OUTPUT_PATH = Path("results/evaluation/robustness_cross_prior_imp_weight0_v2.csv")
 
 MODELS = {
     "classification": {
-        "linear": "linear_classification_wo_imp_epoch4_v2",
+        "linear": "linear_classification_imp_weight0_epoch4_v2",
         "scm": "scm_classification_imp_weight0_epoch4_v2",
     },
     "regression": {
-        "linear": "linear_regression_wo_imp_epoch4_v2",
+        "linear": "linear_regression_imp_weight0_epoch4_v2",
         "scm": "scm_regression_imp_weight0_epoch4_v2",
     },
 }
