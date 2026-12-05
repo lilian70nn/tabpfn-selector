@@ -10,7 +10,7 @@ from src.training.eval import evaluate_synthetic
 from src.model.tabpfn import TabularPFNModel
 from src.data.datasets import SyntheticTaskDataset
 from src.data.scm_task_v2.task import SCMTask
-from src.data.linear_task.task import LinearTask
+from src.data.linear_task import LinearTask
 from src.data.collate import collate_tasks
 
 from experiments.config import SCM_PRIOR, LINEAR_PRIOR
