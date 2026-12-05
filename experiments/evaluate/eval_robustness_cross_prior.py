@@ -68,7 +68,7 @@ def make_loader(task_kind, prior_name):
 
     dataset = SyntheticTaskDataset(**dataset_kwargs)
 
-    return DataLoader(dataset, batch_size=128, shuffle=False, num_workers=2, pin_memory=True, collate_fn=partial(collate_tasks, use_selector=True))
+    return DataLoader(dataset, batch_size=64, shuffle=False, num_workers=2, pin_memory=True, collate_fn=partial(collate_tasks, use_selector=True))
 
 
 def main():
