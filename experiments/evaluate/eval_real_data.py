@@ -243,17 +243,21 @@ def main(model, model_path, task_kind="classification", datasets=None, evaluate_
             print("=" * 80)
             print(f"dataset: {name} ({openml_id})")
 
-            batch = collate_openml_task(
-                [(name, openml_id)],
-                n_repeats=n_repeats,
-                use_selector=True,
-                classification=(task_kind == "classification"),
-                feature_seed=0,
-                split_seed=0,
-                shuffle_features=True,
-                compute_reference_importance=evaluate_importance,
-                reference_seed=0,
-            )
+            try:
+                batch = collate_openml_task(
+                    [(name, openml_id)],
+                    n_repeats=n_repeats,
+                    use_selector=True,
+                    classification=(task_kind == "classification"),
+                    feature_seed=0,
+                    split_seed=0,
+                    shuffle_features=True,
+                    compute_reference_importance=evaluate_importance,
+                    reference_seed=0,
+                )
+            except Exception as e:
+                print(f"[SKIP] {name} ({openml_id}): {type(e).__name__}: {e}", flush=True)
+                continue
 
             max_features = getattr(model.encoder, "max_features", None)
             if max_features is not None and batch.d_max > max_features:
@@ -434,7 +438,7 @@ def main(model, model_path, task_kind="classification", datasets=None, evaluate_
     summary_df = pd.DataFrame(all_summary_rows)
 
     run_name = f"real_eval_{n_repeats}repeats"
-    save_dir = Path(model_path).resolve().parent / "openml_eval"
+    save_dir = Path(model_path).resolve().parent / "tabarena_eval"
     save_dir.mkdir(parents=True, exist_ok=True)
 
     metrics_path = save_dir / f"{run_name}_metrics_each_repeat.csv"

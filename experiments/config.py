@@ -1,3 +1,5 @@
+from pathlib import Path
+import pandas as pd
 import torch
 
 SCM_PRIOR = {
@@ -98,118 +100,85 @@ LINEAR_PRIOR = {
     "device":torch.device("cpu")
 }
 
-CLS_DATASETS = {
+
+df = pd.read_csv(Path(__file__).parent / "tabarena_dataset_metadata.csv")
+df = df[df["can_run_tabpfnv2"] == True]
+
+cls_df = df[df["problem_type"].isin(["binary", "multiclass"]) & (df["num_classes"] <= 4)]
+reg_df = df[df["problem_type"] == "regression"]
+
+CLS_DATASETS = dict(zip(cls_df["dataset_name"], cls_df["dataset_id"].astype(int)))
+REG_DATASETS = dict(zip(reg_df["dataset_name"], reg_df["dataset_id"].astype(int)))
+
+print(CLS_DATASETS)
+print(REG_DATASETS)
+
+# CLS_DATASETS = {
 
 
-    # 2-class
+#     # 2-class
 
-    # "banknote-authentication": 1462,
-    # "diabetes": 37,
-    # "breast-w": 15,
-    # "ionosphere": 59,
-    # "spambase": 44,
-    # "credit-g": 31,
-    # "kr-vs-kp": 3,
-    # "qsar-biodeg": 1494,
-    # "blood-transfusion-service-center": 1464,
-    # "breast-cancer": 13,
+#     # "banknote-authentication": 1462,
+#     # "diabetes": 37,
+#     # "breast-w": 15,
+#     # "ionosphere": 59,
+#     # "spambase": 44,
+#     # "credit-g": 31,
+#     # "kr-vs-kp": 3,
+#     # "qsar-biodeg": 1494,
+#     # "blood-transfusion-service-center": 1464,
+#     # "breast-cancer": 13,
 
-    "blood-transfusion-service-center": 46913,
-    "diabetes": 46921,
-    "credit-g": 46918,
-    "qsar-biodeg": 46952,
-    "Fitness_Club": 46927,
-    "Is-this-a-good-customer": 46938,
-    "Marketing_Campaign": 46940,
-    "hazelnut-spread-contaminant-detection": 46930,
-    "seismic-bumps": 46956,
-    "churn": 46915,
-    "polish_companies_bankruptcy": 46950,
-    "Bank_Customer_Churn": 46911,
-    "heloc": 46932,
-    "jmlr": 46979,
-    "E-CommereShippingData": 46924,
-    "online_shoppers_intention": 46947,
-    "in_vehicle_coupon_recommendation": 46937,
+#     "blood-transfusion-service-center": 46913,
+#     "diabetes": 46921,
+#     "credit-g": 46918,
+#     "qsar-biodeg": 46952,
+#     "Fitness_Club": 46927,
+#     "Is-this-a-good-customer": 46938,
+#     "Marketing_Campaign": 46940,
+#     "hazelnut-spread-contaminant-detection": 46930,
+#     "seismic-bumps": 46956,
+#     "churn": 46915,
+#     "polish_companies_bankruptcy": 46950,
+#     "Bank_Customer_Churn": 46911,
+#     "heloc": 46932,
+#     "jmlr": 46979,
+#     "E-CommereShippingData": 46924,
+#     "online_shoppers_intention": 46947,
+#     "in_vehicle_coupon_recommendation": 46937,
 
-    "breast-w": 15,
-    "breast-cancer": 13,
-    "ionosphere": 59,
-    "spambase": 44,
-    "kr-vs-kp": 3,
+#     "breast-w": 15,
+#     "breast-cancer": 13,
+#     "ionosphere": 59,
+#     "spambase": 44,
+#     "kr-vs-kp": 3,
 
-    "mushroom": 24,
+#     "mushroom": 24,
     
 
-    # 3-class
-    "iris": 61,
-    "balance-scale": 11,
-    "cmc": 45052,
-    "baseball": 185,
+#     # 3-class
+#     "iris": 61,
+#     "balance-scale": 11,
+#     "cmc": 45052,
+#     "baseball": 185,
 
-    # 4-class
-    "car": 40975,
-    "car_evaluation": 43921,
+#     # 4-class
+#     "car": 40975,
+#     "car_evaluation": 43921,
 
-}
-
-
-
-REG_DATASETS = {
-    "kin8nm": 189,
-    "elevators": 44009,
-    "house_16H": 43997,
-    "miamhouse_16Hi_housing": 43989,
-    "house_sales": 44066,
-    "Brazilian_houses": 44062,
-    "diamonds": 42225,
-    "abalone": 44956,
-    "video_transcoding": 44974,
-}
-
-CLS_DATASETS_BI = {
-    "blood-transfusion-service-center": 46913,
-    "diabetes": 46921,
-    "credit-g": 46918,
-    "qsar-biodeg": 46952,
-    "Fitness_Club": 46927,
-    "Is-this-a-good-customer": 46938,
-    "Marketing_Campaign": 46940,
-    "hazelnut-spread-contaminant-detection": 46930,
-    "seismic-bumps": 46956,
-    "churn": 46915,
-    "polish_companies_bankruptcy": 46950,
-    "Bank_Customer_Churn": 46911,
-    "heloc": 46932,
-    "jmlr": 46979,
-    "E-CommereShippingData": 46924,
-    "online_shoppers_intention": 46947,
-    "in_vehicle_coupon_recommendation": 46937,
-
-
-    "breast-w": 15,
-    "breast-cancer": 13,
-    "ionosphere": 59,
-    "spambase": 44,
-    "kr-vs-kp": 3,
-
-    "mushroom": 24,
-}
+# }
 
 
 
-REG_DATASETS_BI = {
+# REG_DATASETS = {
+#     "kin8nm": 189,
+#     "elevators": 44009,
+#     "house_16H": 43997,
+#     "miamhouse_16Hi_housing": 43989,
+#     "house_sales": 44066,
+#     "Brazilian_houses": 44062,
+#     "diamonds": 42225,
+#     "abalone": 44956,
+#     "video_transcoding": 44974,
+# }
 
-    "QSAR_fish_toxicity": 46954,
-    "concrete_compressive_strength": 46917,
-    "healthcare_insurance_expenses": 46931,
-    "airfoil_self_noise": 46904,
-    "Another-Dataset-on-used-Fiat-500": 46907,
-    "wine_quality": 46964,
-    "miami_housing": 46942,
-    "houses": 46934,
-    "superconductivity": 46961,
-    "Food_Delivery_Time": 46928,
-    "physiochemical_protein": 46949,
-    "diamonds": 46923
-}

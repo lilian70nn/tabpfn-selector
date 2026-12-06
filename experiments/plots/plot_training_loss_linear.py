@@ -45,7 +45,7 @@ FLOAT_PATTERN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 
 def get_log_path(task, backbone, start=None):
     if start is None:
-        folder = f"linear_{task}_wo_imp_epoch4_{backbone}"
+        folder = f"linear_{task}_imp_weight0_epoch4_{backbone}"
     else:
         folder = f"linear_{task}_w_imp_{start}_epoch4_{backbone}"
 

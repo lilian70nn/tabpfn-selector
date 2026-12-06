@@ -47,7 +47,7 @@ DISPLAY_NAMES = {
 MODELS = {
     "linear_v1": "linear_classification_w_imp_start0.3_epoch4_v1",
     "linear_v2": "linear_classification_w_imp_start0.3_epoch4_v2",
-    "linear_v2_no_imp": "linear_classification_wo_imp_epoch4_v2",
+    "linear_v2_no_imp": "linear_classification_imp_weight0_epoch4_v2",
     "scm_v2_no_imp": "scm_classification_imp_weight0_epoch4_v2",
 }
 
