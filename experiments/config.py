@@ -110,8 +110,6 @@ reg_df = df[df["problem_type"] == "regression"]
 CLS_DATASETS = dict(zip(cls_df["dataset_name"], cls_df["dataset_id"].astype(int)))
 REG_DATASETS = dict(zip(reg_df["dataset_name"], reg_df["dataset_id"].astype(int)))
 
-print(CLS_DATASETS)
-print(REG_DATASETS)
 
 # CLS_DATASETS = {
 
