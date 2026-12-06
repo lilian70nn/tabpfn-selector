@@ -25,7 +25,7 @@ def slice_task_batch(batch, start, end):
     return replace(batch, **{name: cut(getattr(batch, name)) for name in batch.__dataclass_fields__})
 
 @torch.no_grad()
-def forward_in_chunks(model, batch, chunk_size=5):
+def forward_in_chunks(model, batch, chunk_size=3):
     outputs = []
     B = batch.X_train.shape[0]
 
@@ -157,7 +157,7 @@ def evaluate_intervention(model, name, openml_id, selected_features, method, mod
         selected_features=selected_features,
     )
 
-    out = forward_in_chunks(model, batch, chunk_size=5)
+    out = forward_in_chunks(model, batch, chunk_size=3)
     metrics_list = evaluate_batch_tasks(model, batch, out, task_kind)
     rows = []
 
@@ -264,7 +264,7 @@ def main(model, model_path, task_kind="classification", datasets=None, evaluate_
                 print(f"[SKIP] {name}: d={batch.d_max} exceeds max_features={max_features}", flush=True)
                 continue
 
-            out = forward_in_chunks(model, batch, chunk_size=5)
+            out = forward_in_chunks(model, batch, chunk_size=3)
             metrics_list = evaluate_batch_tasks(model, batch, out, task_kind)
             rows = []
 
