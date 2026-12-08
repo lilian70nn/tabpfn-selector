@@ -63,6 +63,11 @@ def select_config(study, storage, engine, study_name, root, owner, job_id, sampl
     for attempt in range(20):
         trial = study.ask()
         params = suggest_config(trial)
+
+        if params["k"] % params["n_heads"] != 0:
+            trial.set_user_attr("skip_reason", "invalid_k_n_heads")
+            study.tell(trial, state=TrialState.PRUNED)
+            continue
         output_path = root / f"trial_{trial.number:04d}"
 
         if reserve_config(engine, study_name, params, trial, owner, job_id, output_path):
