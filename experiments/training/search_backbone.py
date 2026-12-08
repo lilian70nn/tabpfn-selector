@@ -10,6 +10,7 @@ import sqlalchemy as sa
 
 import optuna
 import tempfile
+import time
 
 import torch
 from optuna.trial import TrialState
@@ -111,6 +112,11 @@ def export_results(engine, study_name, root, fixed_args):
                 "m": round(params["k"] * params["ffn_ratio"]),
                 "num_params": data.get("num_params"),
                 "best_step": data["best_step"],
+                "total_steps": data.get("total_steps"),
+                "training_time_seconds": data.get("training_time_seconds"),
+                "peak_gpu_allocated_gib": data.get("peak_gpu_allocated_gib"),
+                "peak_gpu_reserved_gib": data.get("peak_gpu_reserved_gib"),
+                "gpu_name": data.get("gpu_name"),
                 "checkpoint": str(Path(item["output_path"]) / "best_ckpt.pt"),
             }
 
@@ -223,6 +229,10 @@ def main():
 
         print(f"[start] trial={trial.number} params={params}", flush=True)
         try:
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+            start_time = time.perf_counter()
+
             model = TabularPFNModel(**model_kwargs)
             num_params = sum(p.numel() for p in model.parameters())
             optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=1e-2)
@@ -236,14 +246,31 @@ def main():
                 best_metric="pred_loss", imp_trace=False, save_path=output_path,
             )
 
+            torch.cuda.synchronize(device)
+            training_time = time.perf_counter() - start_time
+            peak_allocated = torch.cuda.max_memory_allocated(device) / 1024**3
+            peak_reserved = torch.cuda.max_memory_reserved(device) / 1024**3
+            gpu_name = torch.cuda.get_device_name(device)
+
             ckpt = torch.load(output_path / "best_ckpt.pt", map_location="cpu", weights_only=True)
             metrics = {k: float(v) for k, v in ckpt["val_metrics"].items()}
-            details = {"best_step": int(ckpt["step"]), "val_metrics": metrics, "num_params": num_params}
-            trial.set_user_attr("num_params", num_params)
+            details = {
+                "best_step": int(ckpt["step"]),
+                "val_metrics": metrics,
+                "num_params": num_params,
+                "total_steps": steps,
+                "training_time_seconds": training_time,
+                "peak_gpu_allocated_gib": peak_allocated,
+                "peak_gpu_reserved_gib": peak_reserved,
+                "gpu_name": gpu_name,
+            }
+            for name, value in details.items():
+                if name != "val_metrics":
+                    trial.set_user_attr(name, value)
 
             for name, value in metrics.items():
                 trial.set_user_attr(name, value)
-            trial.set_user_attr("best_step", details["best_step"])
+
             study.tell(trial, float(metrics["pred_loss"]))
             update_claim(engine, study_name, params, owner, "COMPLETE", details)
             completed += 1
