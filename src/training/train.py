@@ -1,9 +1,12 @@
 from pathlib import Path
+import csv
 
 from src.training.helper import move_batch_to_device, infer_loader_use_selector
 from src.training.eval import evaluate_synthetic
 import torch
 import shutil
+from tqdm import tqdm
+import sys
 
 
 def train_synthetic(
@@ -31,11 +34,14 @@ def train_synthetic(
     log_path = None
     trace_path = None
     best_ckpt_path = None
+    val_history_path = None
 
     if save_path is not None:
         save_dir = Path(save_path)
         save_dir.mkdir(parents=True, exist_ok=True)
         log_path = save_dir / "train_log.txt"
+        val_history_path = save_dir / "validation_history.csv"
+        val_history_path.unlink(missing_ok=True)
         trace_path = save_dir / "importance_trace.txt"
         best_ckpt_path = save_dir / "best_ckpt.pt"
         with open(log_path, "w") as f:
@@ -45,7 +51,6 @@ def train_synthetic(
                 f.write("")
 
     def log_line(s):
-        print(s, flush=True)
         if log_path is not None:
             with open(log_path, "a") as f:
                 f.write(s + "\n")
@@ -126,8 +131,13 @@ def train_synthetic(
     running_imp_n = 0
     best_value = float("inf")
     importance_start_step = int(steps * importance_start_frac)
+    val_history = []
 
-    for step in range(1, steps + 1):
+    for step in tqdm(
+        range(1, steps + 1), desc="Training", 
+        total=steps, unit="step", file=sys.stdout,
+        mininterval=60, ncols=100
+    ):
 
         try:
             batch = next(train_iter)
@@ -194,13 +204,20 @@ def train_synthetic(
             running_n = 0
             running_imp_n = 0
 
-        if val_loader is not None and step % val_every == 0:
+        if val_loader is not None and (step % val_every == 0 or step == steps):
             val_metrics = evaluate_synthetic(
                 model=model,
                 loader=val_loader,
                 device=device,
                 importance_weight=importance_weight,
             )
+            if val_history_path is not None:
+                val_history.append({"step": step, **val_metrics})
+                fields = list(dict.fromkeys(key for row in val_history for key in row))
+                with open(val_history_path, "w", newline="") as f:
+                    writer = csv.DictWriter(f, fieldnames=fields)
+                    writer.writeheader()
+                    writer.writerows(val_history)
 
             current_value = val_metrics[best_metric]
             if current_value < best_value:

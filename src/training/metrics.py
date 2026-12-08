@@ -3,8 +3,10 @@ import math
 from sklearn.metrics import (
     accuracy_score,
     precision_recall_fscore_support,
-    roc_auc_score
+    roc_auc_score,
+    balanced_accuracy_score
 )
+from scipy.stats import spearmanr
 import torch.nn.functional as F
 
 
@@ -57,7 +59,7 @@ def classification_metrics(batch, out):
         )
 
         accs.append(accuracy_score(yt, yp))
-        balanced_accs.append(r)
+        balanced_accs.append(balanced_accuracy_score(yt, yp))
         precisions.append(p)
         recalls.append(r)
         f1s.append(f1)
@@ -193,7 +195,7 @@ def importance_metrics(batch, out):
     masked_logits = logits.masked_fill(~feat_mask, float("-inf"))
     pred = torch.softmax(masked_logits, dim=-1)
 
-    mses, pearsons = [], []
+    mses, pearsons, spearmans = [], [], []
 
     for b in range(logits.shape[0]):
         d = int(batch.d_emb[b].item())
@@ -211,8 +213,16 @@ def importance_metrics(batch, out):
             pearson = (p_center * t_center).mean() / denom
             pearsons.append(pearson)
 
+            spearman = spearmanr(
+                p.detach().cpu().numpy(),
+                t.detach().cpu().numpy(),
+            ).statistic
+            if math.isfinite(spearman):
+                spearmans.append(spearman)
+
 
     return {
         "importance_mse": float(torch.stack(mses).mean().detach()) if mses else 0.0,
         "importance_pearson": float(torch.stack(pearsons).mean().detach()) if pearsons else 0.0,
+        "importance_spearman": avg(spearmans) if spearmans else float("nan"),
     }
