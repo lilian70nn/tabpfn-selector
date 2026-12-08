@@ -223,7 +223,6 @@ def main():
             start_time = time.perf_counter()
 
             model = TabularPFNModel(**model_kwargs)
-            num_params = sum(p.numel() for p in model.parameters())
             optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=1e-2)
             heartbeat.start()
 
@@ -247,7 +246,6 @@ def main():
             details = {
                 "best_step": int(ckpt["step"]),
                 "val_metrics": metrics,
-                "num_params": num_params,
                 "total_steps": steps,
                 "training_time_seconds": training_time,
                 "peak_gpu_allocated_gib": peak_allocated,
@@ -260,7 +258,6 @@ def main():
                     trial.set_user_attr(name, value)
             for name, value in metrics.items():
                 trial.set_user_attr(name, value)
-            trial.set_user_attr("best_step", details["best_step"])
 
             study.tell(trial, float(metrics["pred_loss"]))
             update_claim(engine, study_name, params, owner, "COMPLETE", details)
