@@ -32,6 +32,13 @@ def main():
         delta_accuracy_std=("delta_accuracy", "std"),
     ).reset_index()
 
+    correlations = {
+        name: group["accuracy_wo_imp"].corr(group["accuracy_w_imp"])
+        for name, group in paired.groupby("dataset", sort=False)
+    }
+
+    summary["accuracy_correlation"] = summary["dataset"].map(correlations)
+
     if (summary["n_repeats"] != 30).any():
         print("[WARNING] Some datasets have fewer or more than 30 paired repeats.")
 
