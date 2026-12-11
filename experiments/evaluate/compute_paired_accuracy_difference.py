@@ -34,6 +34,8 @@ def main():
 
     correlations = {
         name: group["accuracy_wo_imp"].corr(group["accuracy_w_imp"])
+        if group["accuracy_wo_imp"].nunique() > 1 and group["accuracy_w_imp"].nunique() > 1
+        else float("nan")
         for name, group in paired.groupby("dataset", sort=False)
     }
 
