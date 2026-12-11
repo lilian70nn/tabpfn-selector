@@ -336,8 +336,6 @@ def plot_importance_comparison():
     for i in range(len(DATASETS)):
         if np.isfinite(correlation[i]):
             ax.plot(correlation[i], i, marker="o", color="#7665A7", markersize=4.5, linestyle="none", zorder=4)
-        elif DATASETS.keys() and list(DATASETS)[i] not in missing:
-            ax.text(0.05, i, "N/A", fontsize=8, color="#888888", va="center", ha="left")
 
     format_panel(ax, (-1, 1), show_labels=False)
     ax.set_xticks([-1, -0.5, 0, 0.5, 1])
