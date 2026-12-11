@@ -438,7 +438,7 @@ def main(model, model_path, task_kind="classification", datasets=None, evaluate_
     summary_df = pd.DataFrame(all_summary_rows)
 
     run_name = f"real_eval_{n_repeats}repeats"
-    save_dir = Path(model_path).resolve().parent / "tabarena_eval"
+    save_dir = Path(model_path).resolve().parent / "openml_eval"
     save_dir.mkdir(parents=True, exist_ok=True)
 
     metrics_path = save_dir / f"{run_name}_metrics_each_repeat.csv"
