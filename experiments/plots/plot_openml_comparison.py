@@ -291,6 +291,7 @@ def plot_importance_comparison():
     std_w = df["accuracy_w_imp_std"].to_numpy(dtype=float)
     delta_mean = df["delta_accuracy_mean"].to_numpy(dtype=float)
     delta_std = df["delta_accuracy_std"].to_numpy(dtype=float)
+    correlation = df["accuracy_correlation"].to_numpy(dtype=float)
 
     prediction_xlim = get_limits([(mean_wo, std_wo), (mean_w, std_w)])
 
@@ -302,13 +303,15 @@ def plot_importance_comparison():
     else:
         delta_limit = 0.1
 
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 6.5))
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 6.5))
 
+    # Panel 1: Prediction accuracy
     plot_paired_panel(axes[0], mean_wo, std_wo, mean_w, std_w, "scm_v2_no_imp", "scm_v2",
                       xlim=prediction_xlim, show_labels=True)
 
     axes[0].set_title("Prediction (Accuracy)", fontsize=11, fontweight="semibold", pad=10)
 
+    # Panel 2: Paired accuracy difference
     ax = axes[1]
     ax.axvline(0, color="#888888", linestyle="--", linewidth=1.0, zorder=2)
 
@@ -326,17 +329,34 @@ def plot_importance_comparison():
     ax.set_title("Paired Accuracy Difference", fontsize=11, fontweight="semibold", pad=10)
     ax.set_xlabel(r"$\Delta$ Accuracy (With IMP $-$ Without IMP)")
 
-    fig.subplots_adjust(left=0.27, right=0.985, top=0.87, bottom=0.15, wspace=0.13)
+    # Panel 3: Paired accuracy correlation
+    ax = axes[2]
+    ax.axvline(0, color="#888888", linestyle="--", linewidth=1.0, zorder=2)
 
-    fig.text(0.27, 0.965, "Model: V2, Prior: SCM, Importance: Without → With",
+    for i in range(len(DATASETS)):
+        if np.isfinite(correlation[i]):
+            ax.plot(correlation[i], i, marker="o", color="#7665A7", markersize=4.5, linestyle="none", zorder=4)
+        elif DATASETS.keys() and list(DATASETS)[i] not in missing:
+            ax.text(0.05, i, "N/A", fontsize=8, color="#888888", va="center", ha="left")
+
+    format_panel(ax, (-1, 1), show_labels=False)
+    ax.set_xticks([-1, -0.5, 0, 0.5, 1])
+    ax.set_title("Paired Accuracy Correlation", fontsize=11, fontweight="semibold", pad=10)
+    ax.set_xlabel("Pearson Correlation")
+
+    fig.subplots_adjust(left=0.20, right=0.985, top=0.87, bottom=0.15, wspace=0.13)
+
+    fig.text(0.20, 0.965, "Model: V2, Prior: SCM, Importance: Without → With",
              fontsize=12, fontweight="semibold", ha="left")
 
     legend_handles = get_legend_handles(("scm_v2_no_imp", "scm_v2"))
     legend_handles.append(Line2D([0], [0], color="#326B8C", marker="o", markersize=5.5,
                                  linestyle="none", label=r"$\Delta$ Accuracy"))
+    legend_handles.append(Line2D([0], [0], color="#7665A7", marker="o", markersize=5.5,
+                                 linestyle="none", label="Accuracy Correlation"))
 
-    fig.legend(handles=legend_handles, loc="lower center", bbox_to_anchor=(0.63, 0.02),
-               ncol=3, frameon=False, fontsize=11, handlelength=2.0, columnspacing=1.5)
+    fig.legend(handles=legend_handles, loc="lower center", bbox_to_anchor=(0.59, 0.02),
+               ncol=4, frameon=False, fontsize=11, handlelength=2.0, columnspacing=1.5)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUT_DIR / "real_world_openml_classification_importance_comparison.pdf"
