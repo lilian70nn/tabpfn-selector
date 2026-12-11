@@ -6,7 +6,7 @@ from scipy.stats import spearmanr
 from matplotlib.ticker import MaxNLocator
 
 
-CHARACTERISTICS_PATH = Path("results/dataset_analysis/classification_dataset_characteristics.csv")
+CHARACTERISTICS_PATH = Path("results/evaluation/classification_dataset_characteristics.csv")
 PAIRED_PATH = Path("results/evaluation/real_world_importance_paired_difference.csv")
 OUT_DIR = Path("results/figures")
 
