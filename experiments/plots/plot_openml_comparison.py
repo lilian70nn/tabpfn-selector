@@ -1,6 +1,4 @@
-
 from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -11,6 +9,7 @@ from matplotlib.ticker import MaxNLocator
 ROOT = Path("results/training")
 OUT_DIR = Path("results/figures")
 SUMMARY_PATH = "openml_eval/real_eval_metrics_summary.csv"
+PAIRED_PATH = Path("results/evaluation/real_world_importance_paired_difference.csv")
 
 DATASETS = {
     "blood-transfusion-service-center": 46913,
@@ -49,7 +48,6 @@ MODELS = {
     "linear_v2": "linear_classification_w_imp_start0.3_epoch4_v2",
     "scm_v2": "scm_classification_mi_w_imp_start0.3_epoch4_v2",
     "scm_v1": "scm_classification_mi_w_imp_start0.3_epoch4_v1",
-    "scm_v2_no_imp": "scm_classification_imp_weight0_epoch4_v2",
 }
 
 LABELS = {
@@ -82,7 +80,6 @@ METRICS = {
 COMPARISONS = [
     ("Model: V2, Prior: Linear → SCM", "linear_v2", "scm_v2"),
     ("Prior: SCM, Model: V1 → V2", "scm_v1", "scm_v2"),
-    ("Model: V2, Prior: SCM, Importance: Without → With", "scm_v2_no_imp", "scm_v2"),
 ]
 
 plt.rcParams.update({
@@ -145,25 +142,19 @@ def get_paired_values(data, model_a, model_b, metric):
     return mean_a, std_a, mean_b, std_b, valid
 
 
-def get_axis_limits(data, metric):
+def get_limits(pairs, default=(0, 1)):
     values = []
 
-    for row, (_, model_a, model_b) in enumerate(COMPARISONS):
-        if row == 2 and metric != "prediction":
-            continue
+    for means, stds in pairs:
+        available = np.isfinite(means)
+        means = means[available]
+        stds = np.nan_to_num(stds[available], nan=0.0)
 
-        mean_a, std_a, mean_b, std_b, valid = get_paired_values(data, model_a, model_b, metric)
-
-        for means, stds in [(mean_a, std_a), (mean_b, std_b)]:
-            available = np.isfinite(means)
-            means = means[available]
-            stds = np.nan_to_num(stds[available], nan=0.0)
-
-            values.extend(means - stds)
-            values.extend(means + stds)
+        values.extend(means - stds)
+        values.extend(means + stds)
 
     if not values:
-        return (0, 1) if metric == "prediction" else (-1, 1)
+        return default
 
     vmin, vmax = min(values), max(values)
     pad = max(0.05 * (vmax - vmin), 0.025)
@@ -171,40 +162,28 @@ def get_axis_limits(data, metric):
     return vmin - pad, vmax + pad
 
 
+def get_axis_limits(data, metric):
+    pairs = []
+
+    for _, model_a, model_b in COMPARISONS:
+        mean_a, std_a, mean_b, std_b, _ = get_paired_values(data, model_a, model_b, metric)
+        pairs.extend([(mean_a, std_a), (mean_b, std_b)])
+
+    return get_limits(pairs, default=(0, 1) if metric == "prediction" else (-1, 1))
+
+
 def plot_point(ax, x, y, std, model):
     if np.isfinite(std):
-        ax.errorbar(
-            x, y, xerr=std, fmt="none",
-            ecolor=COLORS[model], elinewidth=1.1,
-            capsize=2.2, capthick=0.9, alpha=0.8, zorder=3,
-        )
+        ax.errorbar(x, y, xerr=std, fmt="none", ecolor=COLORS[model], elinewidth=1.1, capsize=2.2, capthick=0.9, alpha=0.8, zorder=3)
 
-    ax.plot(
-        x, y, marker=MARKERS[model], color=COLORS[model],
-        markersize=4.5, markerfacecolor="white" if model != "scm_v2" else COLORS[model],
-        markeredgewidth=1.1, linestyle="none", zorder=4,
-    )
+    ax.plot(x, y, marker=MARKERS[model], color=COLORS[model], markersize=4.5,
+            markerfacecolor="white" if model != "scm_v2" else COLORS[model],
+            markeredgewidth=1.1, linestyle="none", zorder=4)
 
 
-def plot_panel(ax, data, model_a, model_b, metric, xlim, show_labels):
-    mean_a, std_a, mean_b, std_b, valid = get_paired_values(data, model_a, model_b, metric)
+def format_panel(ax, xlim, show_labels):
     y = np.arange(len(DATASETS))
 
-    for i in range(len(DATASETS)):
-        has_a = np.isfinite(mean_a[i])
-        has_b = np.isfinite(mean_b[i])
-
-        if has_a and has_b:
-            ax.plot([mean_a[i], mean_b[i]], [y[i], y[i]],
-                    color="#A0A0A0", linewidth=1.2, zorder=2)
-
-        if has_a:
-            plot_point(ax, mean_a[i], y[i], std_a[i], model_a)
-
-        if has_b:
-            plot_point(ax, mean_b[i], y[i], std_b[i], model_b)
-
-    # Panel formatting
     ax.set_xlim(*xlim)
     ax.set_ylim(len(DATASETS) - 0.5, -0.5)
     ax.set_yticks(y)
@@ -222,58 +201,64 @@ def plot_panel(ax, data, model_a, model_b, metric, xlim, show_labels):
     ax.tick_params(axis="x", colors="#555555", length=3, width=0.7)
     ax.tick_params(axis="y", colors="#555555", length=0)
 
-    print(f"[Paired] {model_a} vs {model_b} | {metric}: {valid.sum()}/{len(DATASETS)}")
+
+def plot_paired_panel(ax, mean_a, std_a, mean_b, std_b, model_a, model_b, xlim, show_labels):
+    for i in range(len(DATASETS)):
+        has_a = np.isfinite(mean_a[i])
+        has_b = np.isfinite(mean_b[i])
+
+        if has_a and has_b:
+            ax.plot([mean_a[i], mean_b[i]], [i, i], color="#A0A0A0", linewidth=1.2, zorder=2)
+
+        if has_a:
+            plot_point(ax, mean_a[i], i, std_a[i], model_a)
+
+        if has_b:
+            plot_point(ax, mean_b[i], i, std_b[i], model_b)
+
+    format_panel(ax, xlim, show_labels)
+
+
+def get_legend_handles(models):
+    return [
+        Line2D([0], [0], color=COLORS[model], marker=MARKERS[model],
+               markersize=5.5, linestyle="none", markeredgewidth=1.1,
+               markerfacecolor=COLORS[model] if model == "scm_v2" else "white",
+               label=LABELS[model])
+        for model in models
+    ]
 
 
 def plot_comparison():
     data = load_results()
     limits = {metric: get_axis_limits(data, metric) for metric in METRICS}
 
-    fig, axes = plt.subplots(3, 3, figsize=(14.5, 17.0))
+    fig, axes = plt.subplots(2, 3, figsize=(14.5, 11.5))
 
     for row, (comparison, model_a, model_b) in enumerate(COMPARISONS):
         for col, metric in enumerate(METRICS):
             ax = axes[row, col]
 
-            if row == 2 and metric != "prediction":
-                ax.set_axis_off()
-                continue
+            mean_a, std_a, mean_b, std_b, valid = get_paired_values(data, model_a, model_b, metric)
 
-            plot_panel(
-                ax, data, model_a, model_b, metric,
-                xlim=limits[metric], show_labels=(col == 0),
-            )
+            plot_paired_panel(ax, mean_a, std_a, mean_b, std_b, model_a, model_b,
+                              xlim=limits[metric], show_labels=(col == 0))
 
             if row == 0:
                 ax.set_title(METRICS[metric][2], fontsize=11, fontweight="semibold", pad=10)
 
-    fig.subplots_adjust(left=0.20, right=0.985, top=0.92, bottom=0.055, wspace=0.13, hspace=0.25)
+            print(f"[Paired] {model_a} vs {model_b} | {metric}: {valid.sum()}/{len(DATASETS)}")
 
-    # Row headings
+    fig.subplots_adjust(left=0.20, right=0.985, top=0.89, bottom=0.09, wspace=0.13, hspace=0.25)
+
     for row, (comparison, _, _) in enumerate(COMPARISONS):
         pos = axes[row, 0].get_position()
-        fig.text(
-            0.20, pos.y1 + (0.045 if row == 0 else 0.018),
-            f"({chr(97 + row)}) {comparison}",
-            fontsize=12, fontweight="semibold", ha="left",
-        )
+        fig.text(0.20, pos.y1 + (0.055 if row == 0 else 0.018),
+                 f"({chr(97 + row)}) {comparison}", fontsize=12, fontweight="semibold", ha="left")
 
-    # One shared legend for all models
-    legend_handles = [
-        Line2D(
-            [0], [0], color=COLORS[model], marker=MARKERS[model],
-            markersize=5.5, linestyle="none", markeredgewidth=1.1,
-            markerfacecolor=COLORS[model] if model == "scm_v2" else "white",
-            label=LABELS[model],
-        )
-        for model in ("linear_v2", "scm_v1", "scm_v2_no_imp", "scm_v2")
-    ]
-
-    axes[2, 1].legend(
-        handles=legend_handles, loc="center",
-        ncol=1, frameon=False, fontsize=11,
-        handlelength=2.0, labelspacing=1.5,
-    )
+    fig.legend(handles=get_legend_handles(("linear_v2", "scm_v1", "scm_v2")),
+               loc="lower center", bbox_to_anchor=(0.59, 0.02), ncol=3, frameon=False,
+               fontsize=11, handlelength=2.0, columnspacing=2.0)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUT_DIR / "real_world_openml_classification_comparison.pdf"
@@ -284,5 +269,84 @@ def plot_comparison():
     print(f"\nSaved: {out_path}")
 
 
+def plot_importance_comparison():
+    if not PAIRED_PATH.is_file():
+        raise FileNotFoundError(f"Missing paired summary: {PAIRED_PATH}")
+
+    df = pd.read_csv(PAIRED_PATH)
+
+    if df["dataset"].duplicated().any():
+        raise ValueError(f"Duplicate datasets in {PAIRED_PATH}")
+
+    missing = [name for name in DATASETS if name not in df["dataset"].values]
+
+    if missing:
+        print(f"[WARNING] Missing paired results: {', '.join(missing)}")
+
+    df = df.set_index("dataset").reindex(list(DATASETS))
+
+    mean_wo = df["accuracy_wo_imp_mean"].to_numpy(dtype=float)
+    std_wo = df["accuracy_wo_imp_std"].to_numpy(dtype=float)
+    mean_w = df["accuracy_w_imp_mean"].to_numpy(dtype=float)
+    std_w = df["accuracy_w_imp_std"].to_numpy(dtype=float)
+    delta_mean = df["delta_accuracy_mean"].to_numpy(dtype=float)
+    delta_std = df["delta_accuracy_std"].to_numpy(dtype=float)
+
+    prediction_xlim = get_limits([(mean_wo, std_wo), (mean_w, std_w)])
+
+    available = np.isfinite(delta_mean)
+
+    if available.any():
+        delta_extent = np.abs(delta_mean[available]) + np.nan_to_num(delta_std[available], nan=0.0)
+        delta_limit = max(float(delta_extent.max()) * 1.10, 0.025)
+    else:
+        delta_limit = 0.1
+
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 6.5))
+
+    plot_paired_panel(axes[0], mean_wo, std_wo, mean_w, std_w, "scm_v2_no_imp", "scm_v2",
+                      xlim=prediction_xlim, show_labels=True)
+
+    axes[0].set_title("Prediction (Accuracy)", fontsize=11, fontweight="semibold", pad=10)
+
+    ax = axes[1]
+    ax.axvline(0, color="#888888", linestyle="--", linewidth=1.0, zorder=2)
+
+    for i in range(len(DATASETS)):
+        if not np.isfinite(delta_mean[i]):
+            continue
+
+        if np.isfinite(delta_std[i]):
+            ax.errorbar(delta_mean[i], i, xerr=delta_std[i], fmt="none", ecolor="#326B8C",
+                        elinewidth=1.1, capsize=2.2, capthick=0.9, alpha=0.8, zorder=3)
+
+        ax.plot(delta_mean[i], i, marker="o", color="#326B8C", markersize=4.5, linestyle="none", zorder=4)
+
+    format_panel(ax, (-delta_limit, delta_limit), show_labels=False)
+    ax.set_title("Paired Accuracy Difference", fontsize=11, fontweight="semibold", pad=10)
+    ax.set_xlabel(r"$\Delta$ Accuracy (With IMP $-$ Without IMP)")
+
+    fig.subplots_adjust(left=0.27, right=0.985, top=0.87, bottom=0.15, wspace=0.13)
+
+    fig.text(0.27, 0.965, "Model: V2, Prior: SCM, Importance: Without → With",
+             fontsize=12, fontweight="semibold", ha="left")
+
+    legend_handles = get_legend_handles(("scm_v2_no_imp", "scm_v2"))
+    legend_handles.append(Line2D([0], [0], color="#326B8C", marker="o", markersize=5.5,
+                                 linestyle="none", label=r"$\Delta$ Accuracy"))
+
+    fig.legend(handles=legend_handles, loc="lower center", bbox_to_anchor=(0.63, 0.02),
+               ncol=3, frameon=False, fontsize=11, handlelength=2.0, columnspacing=1.5)
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = OUT_DIR / "real_world_openml_classification_importance_comparison.pdf"
+
+    fig.savefig(out_path, format="pdf", bbox_inches="tight", pad_inches=0.08)
+    plt.close(fig)
+
+    print(f"\nSaved: {out_path}")
+
+
 if __name__ == "__main__":
     plot_comparison()
+    plot_importance_comparison()
