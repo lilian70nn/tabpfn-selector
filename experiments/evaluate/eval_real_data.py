@@ -224,7 +224,9 @@ def print_dataset_keep_remove_diff_tables(all_intervention_rows, name):
     return keep_table, remove_table
 
 
-def main(model, model_path, task_kind="classification", datasets=None, evaluate_importance=False):
+def main(model, model_path, task_kind="classification", datasets=None, evaluate_importance=False,
+         fix_split=False, fix_feature_order=False):
+    
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ckpt = torch.load(model_path, map_location=device)
 
@@ -254,6 +256,8 @@ def main(model, model_path, task_kind="classification", datasets=None, evaluate_
                     shuffle_features=True,
                     compute_reference_importance=evaluate_importance,
                     reference_seed=0,
+                    fix_split=fix_split,
+                    fix_feature_order=fix_feature_order,
                 )
             except Exception as e:
                 print(f"[SKIP] {name} ({openml_id}): {type(e).__name__}: {e}", flush=True)
@@ -438,6 +442,11 @@ def main(model, model_path, task_kind="classification", datasets=None, evaluate_
     summary_df = pd.DataFrame(all_summary_rows)
 
     run_name = f"real_eval_{n_repeats}repeats"
+    if fix_split:
+        run_name += "_fixed_split"
+    if fix_feature_order:
+        run_name += "_fixed_feature_order"
+    
     save_dir = Path(model_path).resolve().parent / "openml_eval"
     save_dir.mkdir(parents=True, exist_ok=True)
 
@@ -468,6 +477,8 @@ if __name__ == "__main__":
     parser.add_argument("--task-kind", choices=["classification", "regression"], required=True,)
     parser.add_argument("--evaluate-importance", action="store_true")
     parser.add_argument("--head-type", choices=["linear", "mlp"], default="mlp")
+    parser.add_argument("--fix-split", action="store_true")
+    parser.add_argument("--fix-feature-order", action="store_true")
 
     args = parser.parse_args()
 
@@ -498,4 +509,6 @@ if __name__ == "__main__":
         task_kind=args.task_kind,
         datasets=datasets,
         evaluate_importance=args.evaluate_importance,
+        fix_split=args.fix_split,
+        fix_feature_order=args.fix_feature_order,
     )

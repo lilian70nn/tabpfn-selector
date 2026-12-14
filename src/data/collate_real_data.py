@@ -77,7 +77,9 @@ def collate_openml_task(
         split_seed=0,
         compute_reference_importance=True,
         reference_seed=0,
-        selected_features=None
+        selected_features=None,
+        fix_split=False,
+        fix_feature_order=False,
 ):
     
 
@@ -151,8 +153,8 @@ def collate_openml_task(
 
     for rep in range(int(n_repeats)):
 
-        cur_split_seed = int(split_seed) + rep
-        cur_feature_seed = int(feature_seed) + rep
+        cur_split_seed = int(split_seed) if fix_split else int(split_seed) + rep
+        cur_feature_seed = int(feature_seed) if fix_feature_order else int(feature_seed) + rep
 
         X_train_df, X_test_df, y_train, y_test = train_test_split(
             X_df,
