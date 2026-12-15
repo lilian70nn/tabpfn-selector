@@ -65,11 +65,15 @@ def train_selection(
         total=steps, unit="step", file=sys.stdout,
         mininterval=60, ncols=100
     ):
-        try:
-            batch = next(train_iter)
-        except StopIteration:
-            train_iter = iter(train_loader)
-            batch = next(train_iter)
+
+        while True:
+            try:
+                batch = next(train_iter)
+            except StopIteration:
+                train_iter = iter(train_loader)
+                batch = next(train_iter)
+            if batch is not None:
+                break
 
         assert bool(batch.use_selector)
 

@@ -51,6 +51,10 @@ def evaluate_selection(model, loader, device, topk_frac=0.5):
     aucs = []
 
     for batch in loader:
+
+        if batch is None:
+            continue
+        
         batch = move_batch_to_device(batch, device)
 
         # First forward
