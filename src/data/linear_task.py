@@ -204,6 +204,7 @@ class LinearTask(GenerateTask):
             "cardinality": cardinality,
             "feature_importance": feature_importance,
             "sampled_active": active.float(),
+            "feature_participation": active.long(),
             "missing_mask_train": missing_mask[train_idx],
             "missing_mask_test": missing_mask[test_idx],
         }

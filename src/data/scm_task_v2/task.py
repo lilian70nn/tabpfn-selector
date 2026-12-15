@@ -246,6 +246,8 @@ class SCMTask(GenerateTask):
 
         target_global_id = sum(self.scm.widths[:-1])
         feature_ids_tensor = torch.tensor(feature_ids, device=self.device, dtype=torch.long)
+        feature_participation = (self.scm.connections[-1].adj[:, 0] != 0).long()
+        assert feature_participation.shape == (self.d,)
 
         X_observed = X_clean.clone()
         missing_mask = rand(*X_observed.shape, generator=self.g_x, device=self.device) < self.p_missing
@@ -396,6 +398,7 @@ class SCMTask(GenerateTask):
             "feature_prototypes": prototypes,
             "feature_thresholds": thresholds,
             "feature_ids": feature_ids_tensor,
+            "feature_participation": feature_participation,
 
             "target_id": torch.tensor(target_global_id, device=self.device, dtype=torch.long),
             "feature_importance": feature_importance,

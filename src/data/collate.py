@@ -35,6 +35,7 @@ class TaskBatch:
     reference_importance_mi: Optional[torch.Tensor] = None
     reference_importance_rf: Optional[torch.Tensor] = None
     reference_importance_linear_perm: Optional[torch.Tensor] = None
+    feature_participation: Optional[torch.Tensor] = None
 
 
 
@@ -100,10 +101,12 @@ def collate_tasks(tasks, use_selector=True):
         device=device,
     )
 
-    if use_selector:
+    if use_selector and all(t.info.get("feature_importance") is not None for t in tasks):
         feature_importance = torch.zeros((B, d_max), dtype=torch.float32, device=device)
     else:
         feature_importance = None
+
+    feature_participation = torch.zeros((B, d_max), dtype=torch.long, device=device)
 
     x_mean = torch.zeros((B, d_max), dtype=torch.float32, device=device)
     x_std = torch.ones((B, d_max), dtype=torch.float32, device=device)
@@ -171,13 +174,10 @@ def collate_tasks(tasks, use_selector=True):
 
         feature_type[b, :d] = task.info["feature_type"]
         cardinality[b, :d] = task.info["cardinality"]
+        feature_participation[b, :d] = task.info["feature_participation"]
 
-        # feature_importance[b, :d] = task.info["feature_importance"]
-        if use_selector:
-            importance_i = task.info["feature_importance"]
-            if importance_i is None:
-                raise ValueError("feature_importance is required when use_selector=True.")
-            feature_importance[b, :d] = importance_i
+        if feature_importance is not None:
+            feature_importance[b, :d] = task.info["feature_importance"]
 
         # n_classes_list.append(task.n_classes)
         if task.n_classes is None:
@@ -238,7 +238,7 @@ def collate_tasks(tasks, use_selector=True):
         y_std=y_std,
         n_classes=n_classes,
         use_selector=use_selector,
-
+        feature_participation=feature_participation,
     )
 
 
