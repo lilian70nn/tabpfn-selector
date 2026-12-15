@@ -122,33 +122,42 @@ class TabularPFNModel(nn.Module):
             "meta": meta,
         }
 
-    def prediction_loss(self, batch, out):
+    def prediction_loss(self, batch, out, reduction="mean"):
         logits = out["logits"]
         test_mask = out["test_mask"]
 
         if self.task_kind == "classification":
             assert batch.n_classes is not None
-
             B, Nte_max, C = logits.shape
             class_idx = torch.arange(C, device=logits.device)[None, None, :]
             valid_class = class_idx < batch.n_classes[:, None, None]
-
             logits = logits.masked_fill(~valid_class, float("-inf"))
             target = batch.y_test.long()
-
             target_ok = target < batch.n_classes[:, None]
             assert bool(target_ok[test_mask].all())
-
-            return F.cross_entropy(logits[test_mask], target[test_mask])
+            # return F.cross_entropy(logits[test_mask], target[test_mask])
 
         else:
             assert batch.y_mean is not None
             assert batch.y_std is not None
-
             y_z = (batch.y_test.float() - batch.y_mean[:, None]) / batch.y_std[:, None]
-            target_bucket = bucketize_y(y_z, self.encoder.regression_borders)
+            target = bucketize_y(y_z, self.encoder.regression_borders)
+            # return F.cross_entropy(logits[test_mask], target_bucket[test_mask])
 
-            return F.cross_entropy(logits[test_mask], target_bucket[test_mask])
+        if reduction == "mean":
+            return F.cross_entropy(logits[test_mask], target[test_mask])
+
+        elif reduction == "per_task":
+            sample_losses = F.cross_entropy(logits[test_mask], target[test_mask], reduction="none")
+            losses = sample_losses.new_zeros(test_mask.shape)
+            losses[test_mask] = sample_losses
+            n_test = test_mask.sum(dim=1)
+            assert bool((n_test > 0).all()), "Task has no valid test samples"
+            return losses.sum(dim=1) / n_test
+        else:
+            raise ValueError(f"Unknown reduction: {reduction}")
+
+
 
     # def importance_loss(self, batch, out):
 
