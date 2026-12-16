@@ -365,6 +365,69 @@ def plot_importance_comparison():
     print(f"\nSaved: {out_path}")
 
 
+def plot_accuracy_variability_comparison():
+    models = {
+        "scm_v2_no_imp": "scm_classification_imp_weight0_epoch4_v2",
+        "scm_v2": "scm_classification_mi_w_imp_start0.3_epoch4_v2",
+    }
+
+    settings = {
+        "Both Vary": "real_eval_30repeats_summary.csv",
+        "Fixed Split": "real_eval_30repeats_fixed_split_summary.csv",
+        "Fixed Feature Order": "real_eval_30repeats_fixed_feature_order_summary.csv",
+    }
+
+    data = {}
+    pairs = []
+
+    for setting, filename in settings.items():
+        data[setting] = {}
+
+        for model, folder in models.items():
+            path = ROOT / folder / "openml_eval" / filename
+            if not path.is_file():
+                raise FileNotFoundError(f"Missing summary: {path}")
+            df = pd.read_csv(path)
+            df = df.set_index("dataset").reindex(list(DATASETS))
+            means = df["accuracy_mean"].to_numpy(dtype=float)
+            stds = df["accuracy_std"].to_numpy(dtype=float)
+            data[setting][model] = (means, stds)
+            pairs.append((means, stds))
+
+    # Shared x-axis limits across all three panels
+    xlim = get_limits(pairs)
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 6.5))
+    for col, setting in enumerate(settings):
+        mean_wo, std_wo = data[setting]["scm_v2_no_imp"]
+        mean_w, std_w = data[setting]["scm_v2"]
+
+        plot_paired_panel(
+            axes[col], mean_wo, std_wo, mean_w, std_w,
+            "scm_v2_no_imp", "scm_v2", xlim=xlim, show_labels=(col == 0),
+        )
+
+        axes[col].set_title(setting, fontsize=11, fontweight="semibold", pad=10,)
+        axes[col].set_xlabel("Accuracy")
+
+    fig.subplots_adjust(left=0.20, right=0.985, top=0.87, bottom=0.15, wspace=0.13,)
+    fig.text(
+        0.20, 0.965, "Prediction Accuracy under Different Evaluation Settings",
+        fontsize=12, fontweight="semibold", ha="left",
+    )
+
+    fig.legend(
+        handles=get_legend_handles(("scm_v2_no_imp", "scm_v2")), loc="lower center",
+        bbox_to_anchor=(0.59, 0.02), ncol=2, frameon=False, fontsize=11,
+        handlelength=2.0, columnspacing=2.0,
+    )
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = OUT_DIR / "real_world_openml_accuracy_variability.pdf"
+    fig.savefig(out_path, format="pdf", bbox_inches="tight", pad_inches=0.08,)
+    plt.close(fig)
+    print(f"\nSaved: {out_path}")
+
 if __name__ == "__main__":
     plot_comparison()
     plot_importance_comparison()
+    plot_accuracy_variability_comparison()
