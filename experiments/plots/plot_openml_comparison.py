@@ -406,10 +406,18 @@ def plot_accuracy_variability_comparison():
             "scm_v2_no_imp", "scm_v2", xlim=xlim, show_labels=(col == 0),
         )
 
-        axes[col].set_title(setting, fontsize=11, fontweight="semibold", pad=10,)
+        axes[col].set_title(setting, fontsize=11, fontweight="semibold", pad=10)
         axes[col].set_xlabel("Accuracy")
 
-    fig.subplots_adjust(left=0.20, right=0.985, top=0.87, bottom=0.15, wspace=0.13,)
+        mean_std_wo = np.nanmean(std_wo)
+        mean_std_w = np.nanmean(std_w)
+
+        axes[col].text(
+            0.5, -0.15, f"Mean Std: {mean_std_wo:.4f} (No IMP) | {mean_std_w:.4f} (MI)",
+            transform=axes[col].transAxes, ha="center", va="top", fontsize=10,
+        )
+
+    fig.subplots_adjust(left=0.20, right=0.985, top=0.87, bottom=0.22, wspace=0.13)
     fig.text(
         0.20, 0.965, "Prediction Accuracy under Different Evaluation Settings",
         fontsize=12, fontweight="semibold", ha="left",
