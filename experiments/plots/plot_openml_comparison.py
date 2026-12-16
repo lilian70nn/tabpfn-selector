@@ -413,7 +413,7 @@ def plot_accuracy_variability_comparison():
         mean_std_w = np.nanmean(std_w)
 
         axes[col].text(
-            0.5, -0.15, f"Mean Std: {mean_std_wo:.4f} (No IMP) | {mean_std_w:.4f} (MI)",
+            0.5, -0.15, rf"$\bar{{\sigma}}_{{\mathrm{{acc}}}}$: {mean_std_wo:.4f} (No IMP) | {mean_std_w:.4f} (MI)",
             transform=axes[col].transAxes, ha="center", va="top", fontsize=10,
         )
 
