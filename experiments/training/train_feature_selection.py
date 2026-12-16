@@ -18,6 +18,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--init-ckpt", type=Path, default=None)
     parser.add_argument("--method", choices=["st", "reinforce"], required=True)
+    parser.add_argument("--freeze-backbone", action="store_true")
     parser.add_argument("--epochs", type=float, default=1.0)
     parser.add_argument("--task-kind", choices=["classification", "regression"], default="classification")
     parser.add_argument("--prior", choices=["scm", "linear"], default="scm")
@@ -132,8 +133,11 @@ def main():
         model.load_state_dict(ckpt["model_state_dict"])
         print(f"Loaded pretrained model from {args.init_ckpt}")
 
+    if args.freeze_backbone:
+        model.backbone.requires_grad_(False)
+
     optimizer = torch.optim.AdamW(
-        model.parameters(),
+        filter(lambda p: p.requires_grad, model.parameters()),
         lr=2e-4,
         weight_decay=1e-2,
     )
@@ -143,6 +147,8 @@ def main():
         if args.method == "st":
             run_name += f"_tau{args.tau:g}"
         run_name += f"_epoch{args.epochs:g}_seed{args.seed}_v2"
+        if args.freeze_backbone:
+            run_name += "_frozen_backbone"
         save_path = Path(__file__).resolve().parents[2] / "results" / "training" / run_name
     else:
         save_path = args.save_path
