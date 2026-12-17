@@ -12,10 +12,12 @@ from src.data.collate import collate_tasks
 from src.model.tabpfn import TabularPFNModel
 from src.feature_selection.trainer import train_selection
 from experiments.config import SCM_PRIOR, LINEAR_PRIOR
+from experiments.analysis.analyze_prior_configs import build_configs
 
 
 def parse_args():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--prior-config",type=str, default=None)
     parser.add_argument("--init-ckpt", type=Path, default=None)
     parser.add_argument("--method", choices=["st", "reinforce"], required=True)
     parser.add_argument("--freeze-backbone", action="store_true")
@@ -53,6 +55,14 @@ def main():
         prior = copy.deepcopy(LINEAR_PRIOR)
         task_factory = LinearTask
 
+    train_prior = copy.deepcopy(prior)
+    val_prior = copy.deepcopy(prior)
+    if args.prior_config is not None:
+        if args.prior != "scm":
+            raise ValueError("prior_config is only supported for SCM.")
+        train_prior = build_configs()[args.prior_config]
+    
+
     if args.task_kind == "classification":
         train_dataset = SyntheticTaskDataset(
             num_tasks=105500,
@@ -61,7 +71,7 @@ def main():
             min_classes=2,
             max_classes=4,
             base_seed=0,
-            task_kwargs=prior,
+            task_kwargs=train_prior,
         )
 
         val_dataset = SyntheticTaskDataset(
@@ -71,7 +81,7 @@ def main():
             min_classes=2,
             max_classes=4,
             base_seed=105500,
-            task_kwargs=prior,
+            task_kwargs=val_prior,
         )
 
     else:
@@ -80,7 +90,7 @@ def main():
             task_factory=task_factory,
             task_kind="regression",
             base_seed=0,
-            task_kwargs=prior,
+            task_kwargs=train_prior,
         )
 
         val_dataset = SyntheticTaskDataset(
@@ -88,7 +98,7 @@ def main():
             task_factory=task_factory,
             task_kind="regression",
             base_seed=102500,
-            task_kwargs=prior,
+            task_kwargs=val_prior,
         )
 
     train_loader = DataLoader(
@@ -149,6 +159,8 @@ def main():
         run_name += f"_epoch{args.epochs:g}_seed{args.seed}_v2"
         if args.freeze_backbone:
             run_name += "_frozen_backbone"
+        if args.prior_config is not None:
+            run_name += f"_{args.prior_config}"
         save_path = Path(__file__).resolve().parents[2] / "results" / "training" / run_name
     else:
         save_path = args.save_path
