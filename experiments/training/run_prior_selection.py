@@ -16,6 +16,19 @@ def remaining_time():
     return max(0.0, float(end_time) - time.time())
 
 
+def estimate_runtime(conn):
+    row = conn.execute("""
+        SELECT MAX((julianday(finished_at) - julianday(started_at)) * 86400)
+        FROM jobs
+        WHERE status = 'done'
+    """).fetchone()
+
+    if row[0] is None:
+        return 0.0
+
+    return float(row[0])
+
+
 def init_queue(conn):
     with conn:
         conn.execute("""
@@ -117,12 +130,8 @@ def recover_jobs(conn, current_job_id):
     finished_states = {
         "COMPLETED",
         "FAILED",
-        "CANCELLED",
         "TIMEOUT",
-        "NODE_FAIL",
-        "OUT_OF_MEMORY",
-        "BOOT_FAIL",
-        "DEADLINE",
+        "CANCELLED",
     }
 
     with conn:
@@ -174,7 +183,22 @@ def main():
     try:
         init_queue(conn)
 
-        while not stop_requested:
+        while True:
+
+            recover_jobs(conn, job_id)
+
+            remaining = remaining_time()
+            estimated = estimate_runtime(conn)
+
+            print(
+                f"Remaining time: {remaining / 3600:.2f} h | "
+                f"Estimated runtime: {estimated / 3600:.2f} h",
+                flush=True,
+            )
+
+            if remaining < estimated * 1.2 + 15 * 60:
+                print("Not enough time for another configuration.")
+                break
 
             config = claim_job(conn, job_id)
 
@@ -199,7 +223,8 @@ def main():
                 "--tau", "1.0",
                 "--val-every", "2000",
                 "--seed", str(args.seed),
-                "--init-ckpt", ckpt,
+                # "--init-ckpt", ckpt,
+                "--save-path", str(save_dir / config)
             ]
 
             if args.freeze_backbone:
