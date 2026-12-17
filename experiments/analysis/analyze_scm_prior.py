@@ -41,6 +41,10 @@ SCM_PRIOR = {
 }
 
 
+def feature_sparsity(active):
+    return float((~active).float().mean())
+
+
 def feature_dependency(X, active):
     X = X.detach().cpu().numpy()
     active = active.detach().cpu().numpy().astype(bool)
@@ -64,7 +68,7 @@ def feature_dependency(X, active):
 
 
 @torch.no_grad()
-def interaction_strength(task, X, active, n_samples=2048, seed=0):
+def interaction_strength(task, X, active, n_samples=16384, seed=0):
     X_active = X[:, active]
     d_active = X_active.shape[1]
 
@@ -114,36 +118,13 @@ def interaction_strength(task, X, active, n_samples=2048, seed=0):
 
 
 
-def measure_task(task, seed):
-    info = task.info
-
-    X = torch.cat([
-        info["selected_latent_X_train"],
-        info["selected_latent_X_test"],
-    ], dim=0)
-
-    active = task.info["feature_participation"].bool()
-    d = X.shape[1]
-    n_active = int(active.sum().item())
-    mean_dep, mean_max_dep = feature_dependency(X, active)
-
-    return {
-        "n_features": d,
-        "n_active": n_active,
-        "feature_sparsity": 1.0 - n_active / d,
-        "feature_dependency_mean": mean_dep,
-        "feature_dependency_mean_max": mean_max_dep,
-        "interaction_strength": interaction_strength(task, X, active, seed=seed),
-    }
-
-
 def main():
     parser = argparse.ArgumentParser()
-
     parser.add_argument("--n-tasks", type=int, default=500)
+    parser.add_argument("--metric", choices=["sparsity", "dependency", "interaction"], required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--task-kind", choices=["classification", "regression"], default="classification")
-    parser.add_argument("--save-path", type=Path, default=Path("results/analysis/scm_default.csv"))
+    parser.add_argument("--save-path", type=Path, required=True)
     args = parser.parse_args()
 
     prior = copy.deepcopy(SCM_PRIOR)
@@ -167,9 +148,26 @@ def main():
         if not task.info["is_valid"]:
             continue
 
-        metrics = measure_task(task, seed=args.seed + i)
-        rows.append({"task": i, **metrics})
+        info = task.info
+        active = info["feature_participation"].bool()
+        row = {"task": i, "n_features": active.numel(), "n_active": int(active.sum().item())}
 
+        if args.metric == "sparsity":
+            row["feature_sparsity"] = feature_sparsity(active)
+        else:
+            X = torch.cat([
+                info["selected_latent_X_train"],
+                info["selected_latent_X_test"],
+            ], dim=0)
+
+            if args.metric == "dependency":
+                mean_dep, mean_max_dep = feature_dependency(X, active)
+                row["feature_dependency_mean"] = mean_dep
+                row["feature_dependency_mean_max"] = mean_max_dep
+            elif args.metric == "interaction":
+                row["interaction_strength"] = interaction_strength(task, X, active, seed=args.seed + i)
+
+        rows.append(row)
         if (i + 1) % 50 == 0:
             print(f"Generated {i + 1}/{args.n_tasks} tasks")
 
@@ -180,7 +178,13 @@ def main():
     args.save_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(args.save_path, index=False)
     print(f"\nValid tasks: {len(df)}/{args.n_tasks}")
-    print(df[["feature_sparsity", "feature_dependency", "feature_dependency_mean_max", "interaction_strength"]].describe().T)
+    metric_columns = {
+        "sparsity": ["feature_sparsity"],
+        "dependency": ["feature_dependency_mean", "feature_dependency_mean_max"],
+        "interaction": ["interaction_strength"],
+    }
+
+    print(df[metric_columns[args.metric]].describe().T)
     print(f"\nSaved: {args.save_path}")
 
 
