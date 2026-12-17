@@ -80,6 +80,7 @@ def build_configs():
 
     return configs
 
+
 def measure_task(task, seed, n_samples):
     info = task.info
 
