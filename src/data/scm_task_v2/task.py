@@ -4,7 +4,7 @@ from ..utils import make_gen, stratified_classification_split, detach_tree
 from .utils import rand, randint
 from .scm import WeightedLayeredScalarSCM
 from .observation import ScalarObservationHead
-from .priors import sample_dirichlet, sample_connection_probs
+from .priors import sample_dirichlet, sample_connection_probs, sample_layer_op_probs
 from .importance import mutual_information_importance, marginal_importance, loco_importance, permutation_importance
 
 
@@ -82,10 +82,10 @@ class SCMTask(GenerateTask):
         self.connection_probs = sample_connection_probs(connection_probs, generator=self.g_dag, device=self.device, expected_len=self.num_layers - 1)
         self.source_prior_probs = source_prior_probs
 
-        self.arity_probs = sample_dirichlet(arity_probs, generator=self.g_dag, device=self.device, expected_len=3)
-        self.unary_op_probs = sample_dirichlet(unary_op_probs, generator=self.g_dag, device=self.device, expected_len=8)
-        self.binary_op_probs = sample_dirichlet(binary_op_probs, generator=self.g_dag, device=self.device, expected_len=5)
-        self.ternary_op_probs = sample_dirichlet(ternary_op_probs, generator=self.g_dag, device=self.device, expected_len=5)
+        self.arity_probs = sample_layer_op_probs(arity_probs, self.g_dag, self.device, 3, self.num_layers - 1)
+        self.unary_op_probs = sample_layer_op_probs(unary_op_probs, self.g_dag, self.device, 8, self.num_layers - 1)
+        self.binary_op_probs = sample_layer_op_probs(binary_op_probs, self.g_dag, self.device, 5, self.num_layers - 1)
+        self.ternary_op_probs = sample_layer_op_probs(ternary_op_probs, self.g_dag, self.device, 5, self.num_layers - 1)
 
         self.scale_min = float(scale_min)
         self.scale_max = float(scale_max)

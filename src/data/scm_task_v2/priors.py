@@ -48,6 +48,21 @@ def sample_dirichlet(concentration, generator, device, expected_len=None):
     return tuple(float(x) for x in probs.tolist())
 
 
+def sample_layer_op_probs(probs, generator, device, expected_len, num_connections):
+    probs = torch.as_tensor(probs, dtype=torch.float32, device=device)
+
+    if probs.ndim == 1:
+        return sample_dirichlet(probs, generator=generator, device=device, expected_len=expected_len)
+
+    if probs.shape != (num_connections, expected_len):
+        raise ValueError("Invalid layer operation probabilities.")
+
+    return torch.tensor([
+        sample_dirichlet(p, generator=generator, device=device, expected_len=expected_len)
+        for p in probs
+    ])
+
+
 def sample_connection_probs(bounds, generator, device, expected_len):
     bounds = tuple(bounds)
 

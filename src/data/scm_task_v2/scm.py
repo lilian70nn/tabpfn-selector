@@ -483,6 +483,11 @@ class WeightedLayeredScalarSCM:
         self.widths.append(self.final_width)
         self.connections = []
 
+        arity_probs = torch.as_tensor(arity_probs, device=self.device)
+        unary_op_probs = torch.as_tensor(unary_op_probs, device=self.device)
+        binary_op_probs = torch.as_tensor(binary_op_probs, device=self.device)
+        ternary_op_probs = torch.as_tensor(ternary_op_probs, device=self.device)
+
         for layer in range(self.num_layers - 1):
             connection = ScalarLayerConnection(
                 in_width=self.widths[layer],
@@ -492,10 +497,10 @@ class WeightedLayeredScalarSCM:
                 g_x=self.g_x,
                 device=self.device,
                 source_prior_probs=self.source_prior_probs,
-                arity_probs=arity_probs,
-                unary_op_probs=unary_op_probs,
-                binary_op_probs=binary_op_probs,
-                ternary_op_probs=ternary_op_probs,
+                arity_probs=arity_probs[layer] if arity_probs.ndim == 2 else arity_probs,
+                unary_op_probs=unary_op_probs[layer] if unary_op_probs.ndim == 2 else unary_op_probs,
+                binary_op_probs=binary_op_probs[layer] if binary_op_probs.ndim == 2 else binary_op_probs,
+                ternary_op_probs=ternary_op_probs[layer] if ternary_op_probs.ndim == 2 else ternary_op_probs,
                 scale_min=scale_min,
                 scale_max=scale_max
             )
