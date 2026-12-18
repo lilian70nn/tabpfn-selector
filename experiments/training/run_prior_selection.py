@@ -223,7 +223,7 @@ def main():
                 "--tau", "1.0",
                 "--val-every", "2000",
                 "--seed", str(args.seed),
-                # "--init-ckpt", ckpt,
+                "--init-ckpt", ckpt,
                 "--save-path", str(save_dir / config)
             ]
 
