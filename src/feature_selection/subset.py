@@ -2,7 +2,7 @@ import math
 import torch
 import torch.nn.functional as F
 
-from .straight_through import st_gumbel_topk
+from .straight_through import st_topk
 from .reinforce import reinforce_topk
 
 
@@ -29,7 +29,7 @@ def construct_selected_inputs(tokens, cell_mask, meta, logits, d_emb, topk_frac,
         feature_tokens = tokens[b, :, :d, :]
 
         if method == "st":
-            P_st, indices = st_gumbel_topk(logits[b, :d], k, tau)
+            P_st, indices = st_topk(logits[b, :d], k, tau)
             feature_tokens_s = torch.einsum("ndh,dk->nkh", feature_tokens, P_st.to(feature_tokens.dtype))
 
         elif method == "reinforce":

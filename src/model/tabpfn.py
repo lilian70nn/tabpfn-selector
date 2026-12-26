@@ -87,29 +87,28 @@ class TabularPFNModel(nn.Module):
         importance_logits = None
         importance_logits_layers = None
 
-        if bool(batch.use_selector):
-            if self.backbone_version == "v1":
-                selector_repr = h[:, selector_idx, 0, :]
-                positions = meta["feature_positions"]
-                importance_logits = self.importance_head(selector_repr)
-                importance_logits = importance_logits.gather(dim=1, index=positions)
-                if return_selector_layers:
-                    selector_init = tokens[:, selector_idx, 0, :]
-                    selector_all_layers = torch.cat([selector_init[:, None, None, :], selector_layers], dim=1)
-                    importance_logits_layers = self.importance_head(selector_all_layers).squeeze(2)
-                    importance_logits_layers = importance_logits_layers.gather(
-                        dim=-1,
-                        index=positions[:, None, :].expand(-1, importance_logits_layers.shape[1], -1),
-                    )
+        if self.backbone_version == "v1":
+            selector_repr = h[:, selector_idx, 0, :]
+            positions = meta["feature_positions"]
+            importance_logits = self.importance_head(selector_repr)
+            importance_logits = importance_logits.gather(dim=1, index=positions)
+            if return_selector_layers:
+                selector_init = tokens[:, selector_idx, 0, :]
+                selector_all_layers = torch.cat([selector_init[:, None, None, :], selector_layers], dim=1)
+                importance_logits_layers = self.importance_head(selector_all_layers).squeeze(2)
+                importance_logits_layers = importance_logits_layers.gather(
+                    dim=-1,
+                    index=positions[:, None, :].expand(-1, importance_logits_layers.shape[1], -1),
+                )
 
-            else:
-                selector_repr = h[:, selector_idx, :d_max, :]          # [B, d_max, K]
-                importance_logits = self.importance_head(selector_repr).squeeze(-1)  # [B, d_max]
+        else:
+            selector_repr = h[:, selector_idx, :d_max, :]          # [B, d_max, K]
+            importance_logits = self.importance_head(selector_repr).squeeze(-1)  # [B, d_max]
 
-                if return_selector_layers:
-                    selector_init = tokens[:, selector_idx, :d_max, :]
-                    selector_all_layers = torch.cat([selector_init.unsqueeze(1), selector_layers], dim=1)
-                    importance_logits_layers = self.importance_head(selector_all_layers).squeeze(-1)
+            if return_selector_layers:
+                selector_init = tokens[:, selector_idx, :d_max, :]
+                selector_all_layers = torch.cat([selector_init.unsqueeze(1), selector_layers], dim=1)
+                importance_logits_layers = self.importance_head(selector_all_layers).squeeze(-1)
 
         y_test_logits = self.head(test_repr)
 
@@ -118,7 +117,7 @@ class TabularPFNModel(nn.Module):
             "test_mask": test_mask,
             "importance_logits": importance_logits,
             "importance_logits_layers": importance_logits_layers,
-            "selector_repr": selector_repr if bool(batch.use_selector) else None,
+            "selector_repr": selector_repr,
             "meta": meta,
         }
 
@@ -175,8 +174,6 @@ class TabularPFNModel(nn.Module):
     #     return F.mse_loss(pred[feat_mask], target[feat_mask])
 
     def importance_loss(self, batch, out):
-        assert bool(batch.use_selector)
-        assert out["importance_logits"] is not None
 
         logits = out["importance_logits"]  # [B, d_max]
         feat_idx = torch.arange(batch.d_max, device=logits.device)[None, :]
@@ -190,23 +187,15 @@ class TabularPFNModel(nn.Module):
         return F.mse_loss(pred[feat_mask], target[feat_mask])
 
 
-    def total_loss(self, batch, out, importance_weight=None):
+    def total_loss(self, batch, out, importance_weight=0.0):
         
         pred_loss = self.prediction_loss(batch, out)
-        loss = pred_loss
-        result = {"loss": loss, "pred_loss": pred_loss}
+        result = {"loss": pred_loss, "pred_loss": pred_loss}
 
-        if bool(batch.use_selector):
-            assert importance_weight is not None
-            assert importance_weight >= 0
-
+        if importance_weight > 0:
             importance_loss = self.importance_loss(batch, out)
             loss = pred_loss + importance_weight * importance_loss
-
             result["loss"] = loss
             result["importance_loss"] = importance_loss
-
-        else:
-            assert importance_weight is None
 
         return result

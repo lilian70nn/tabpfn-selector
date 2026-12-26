@@ -30,7 +30,6 @@ class TaskBatch:
     y_std: torch.Tensor | None
 
     n_classes: torch.Tensor | None
-    use_selector: bool = True
     feature_perm: Optional[torch.Tensor] = None
     reference_importance_mi: Optional[torch.Tensor] = None
     reference_importance_rf: Optional[torch.Tensor] = None
@@ -39,7 +38,7 @@ class TaskBatch:
 
 
 
-def collate_tasks(tasks, use_selector=True):
+def collate_tasks(tasks):
     tasks = [t for t in tasks if t is not None]
     if not tasks:
         return None
@@ -103,7 +102,7 @@ def collate_tasks(tasks, use_selector=True):
         device=device,
     )
 
-    if use_selector and all(t.info.get("feature_importance") is not None for t in tasks):
+    if all(t.info.get("feature_importance") is not None for t in tasks):
         feature_importance = torch.zeros((B, d_max), dtype=torch.float32, device=device)
     else:
         feature_importance = None
@@ -216,7 +215,6 @@ def collate_tasks(tasks, use_selector=True):
             n_test=n_test,
             d_emb=d_emb,
             device=device,
-            use_selector=use_selector,
         )
 
     return TaskBatch(
@@ -239,7 +237,6 @@ def collate_tasks(tasks, use_selector=True):
         y_mean=y_mean,
         y_std=y_std,
         n_classes=n_classes,
-        use_selector=use_selector,
         feature_participation=feature_participation,
     )
 

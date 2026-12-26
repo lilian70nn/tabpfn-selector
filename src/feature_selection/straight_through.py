@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-def st_gumbel_topk(logits, k, tau=1.0):
+def st_topk(logits, k, tau=1.0):
     assert logits.ndim == 1
     assert 1 <= k <= logits.numel()
     assert tau > 0
@@ -10,10 +10,12 @@ def st_gumbel_topk(logits, k, tau=1.0):
     d = logits.numel()
     eps = torch.finfo(logits.dtype).eps
 
-    # Gumbel perturbation
-    u = torch.rand_like(logits).clamp(eps, 1.0 - eps)
-    gumbel = -torch.log(-torch.log(u))
-    scores = logits + gumbel
+    # # Gumbel perturbation
+    # u = torch.rand_like(logits).clamp(eps, 1.0 - eps)
+    # gumbel = -torch.log(-torch.log(u))
+    # scores = logits + gumbel
+
+    scores = logits
 
     # Hard selection matrix: [d, k]
     indices = torch.topk(scores, k=k, sorted=True).indices

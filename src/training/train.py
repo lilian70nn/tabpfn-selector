@@ -1,7 +1,7 @@
 from pathlib import Path
 import csv
 
-from src.training.helper import move_batch_to_device, infer_loader_use_selector
+from src.training.helper import move_batch_to_device
 from src.training.eval import evaluate_synthetic
 import torch
 import shutil
@@ -15,7 +15,7 @@ def train_synthetic(
     optimizer,
     device,
     steps=5000,
-    importance_weight: float | None = None,
+    importance_weight: float = 0.0,
     importance_start_frac: float = 0.0,
     grad_clip=1.0,
     log_every=50,
@@ -27,6 +27,29 @@ def train_synthetic(
     snapshot_epochs=False,
     save_path=None,
 ):
+
+    if importance_weight is None:
+        importance_weight = 0.0
+
+    if not 0 <= importance_weight < float("inf"):
+        raise ValueError("importance_weight must be finite and non-negative.")
+
+    if not 0.0 <= importance_start_frac <= 1.0:
+        raise ValueError("importance_start_frac must be between 0 and 1.")
+
+    if steps <= 0:
+        raise ValueError("Training must contain at least one step.")
+
+
+    use_importance = importance_weight > 0
+
+    if use_importance:
+        if train_loader.dataset.task_kwargs.get("generate_importance") is False:
+            raise ValueError("Training data must provide feature importance targets.")
+
+        if val_loader is not None and val_loader.dataset.task_kwargs.get("generate_importance") is False:
+            raise ValueError("Validation data must provide feature importance targets.")
+
     model.to(device)
     model.train()
 
@@ -60,29 +83,12 @@ def train_synthetic(
             with open(trace_path, "a") as f:
                 f.write(s + "\n")
 
-    loader_use_selector = infer_loader_use_selector(train_loader)
-
-    if loader_use_selector:
-        assert importance_weight is not None
-        assert importance_weight >= 0
-    else:
-        assert importance_weight is None
-
-    if val_loader is not None:
-        val_use_selector = infer_loader_use_selector(val_loader)
-        assert val_use_selector == loader_use_selector, (
-            "train_loader and val_loader must use the same use_selector setting"
-        )
-    else:
-        imp_trace = False
-
     train_iter = iter(train_loader)
     trace_batch = None
     actual_trace_num_tables = 0
 
     if imp_trace:
-        if not loader_use_selector:
-            raise ValueError("imp_trace=True requires use_selector=True")
+
         raw_trace_batch = next(iter(val_loader))
         original_batch_size = int(raw_trace_batch.X_train.shape[0])
         actual_trace_num_tables = min(int(trace_num_tables), original_batch_size)
@@ -145,26 +151,28 @@ def train_synthetic(
             train_iter = iter(train_loader)
             batch = next(train_iter)
 
-        assert bool(batch.use_selector) == loader_use_selector
 
         batch = move_batch_to_device(batch, device)
         optimizer.zero_grad(set_to_none=True)
         out = model(batch)
 
-        if loader_use_selector and step <= importance_start_step:
+        if step <= importance_start_step:
             current_importance_weight = 0.0
         else:
             current_importance_weight = importance_weight
 
-        if loader_use_selector and step == importance_start_step + 1:
+        if use_importance and step == importance_start_step + 1:
             log_line(
                 f"[importance supervision ON] step={step} | "
                 f"start_frac={importance_start_frac:.3f} | "
                 f"weight={importance_weight}"
             )
 
-        loss_dict = model.total_loss(batch, out, importance_weight=current_importance_weight)
-        loss = loss_dict["loss"]
+        loss_dict = model.total_loss(batch, out, importance_weight=importance_weight)
+        if step <= importance_start_step:
+            loss = loss_dict["pred_loss"]
+        else:
+            loss = loss_dict["loss"]
 
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite loss at step {step}: {loss.item()}")
@@ -175,16 +183,16 @@ def train_synthetic(
             torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
 
         optimizer.step()
-        running_loss += float(loss_dict["loss"].detach())
+        running_loss += float(loss.detach())
         running_pred += float(loss_dict["pred_loss"].detach())
         running_n += 1
 
-        if loader_use_selector:
+        if use_importance:
             running_imp += float(loss_dict["importance_loss"].detach())
             running_imp_n += 1
 
         if step % log_every == 0:
-            if loader_use_selector:
+            if use_importance:
                 log_line(
                     f"step {step:06d} | "
                     f"total_loss {running_loss / running_n:.4f} | "

@@ -2,7 +2,6 @@ import argparse
 import copy
 import torch
 from pathlib import Path
-from functools import partial
 from torch.utils.data import DataLoader
 
 from src.data.datasets import SyntheticTaskDataset
@@ -45,10 +44,6 @@ def parse_args():
         choices=["scm", "linear"],
     )
 
-    parser.add_argument(
-        "--use-importance",
-        action="store_true",
-    )
 
     parser.add_argument(
         "--importance-method",
@@ -94,6 +89,7 @@ def parse_args():
 
 def main():
     args = parse_args()
+    use_importance = args.importance_weight > 0
 
     seed = 0
     torch.manual_seed(seed)
@@ -108,7 +104,7 @@ def main():
 
     if args.prior == "scm":
         prior = copy.deepcopy(SCM_PRIOR)
-        prior["generate_importance"] = args.use_importance
+        prior["generate_importance"] = use_importance
         prior["importance_method"] = args.importance_method
         task_factory = SCMTask
     else:
@@ -162,7 +158,7 @@ def main():
         num_workers=2,
         pin_memory=True,
         persistent_workers=True,
-        collate_fn=partial(collate_tasks, use_selector=args.use_importance),
+        collate_fn=collate_tasks,
     )
 
     val_loader = DataLoader(
@@ -171,7 +167,7 @@ def main():
         shuffle=False,
         num_workers=0,
         pin_memory=True,
-        collate_fn=partial(collate_tasks, use_selector=args.use_importance),
+        collate_fn=collate_tasks,
     )
     
 
@@ -199,7 +195,7 @@ def main():
     )
 
     if args.save_path is None:
-        if args.use_importance:
+        if use_importance:
             if args.prior == "scm":
                 run_name = f"scm_{args.task_kind}_{args.importance_method}_w_imp_start{args.importance_start_frac:g}_epoch{args.epochs:g}"
             else:
@@ -221,13 +217,13 @@ def main():
         optimizer=optimizer,
         device=device,
         steps=steps,
-        importance_weight=args.importance_weight if args.use_importance else None,
+        importance_weight=args.importance_weight,
         importance_start_frac=args.importance_start_frac,
         grad_clip=1.0,
         log_every=100,
         val_loader=val_loader,
         val_every=500,
-        imp_trace=args.use_importance,
+        imp_trace=use_importance,
         trace_num_tables=10,
         save_path=save_path,
     )

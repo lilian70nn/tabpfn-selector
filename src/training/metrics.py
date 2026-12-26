@@ -183,8 +183,6 @@ def regression_metrics(batch, out, borders):
 
 @torch.no_grad()
 def importance_metrics(batch, out):
-    assert bool(batch.use_selector)
-    assert out["importance_logits"] is not None
 
     logits = out["importance_logits"]  # [B, d_max]
     target = batch.feature_importance.float()

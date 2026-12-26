@@ -2,7 +2,7 @@ import torch
 import math
 from tqdm.auto import tqdm
 from dataclasses import replace
-from src.training.helper import move_batch_to_device, infer_loader_use_selector
+from src.training.helper import move_batch_to_device
 from src.training.metrics import classification_metrics, importance_metrics, regression_metrics
 
 
@@ -48,32 +48,24 @@ def evaluate_synthetic(
     model,
     loader,
     device,
-    importance_weight=None,
-    topk_frac=0.25,
+    importance_weight=0.0,
 ):
     model.eval()
-
-    loader_use_selector = infer_loader_use_selector(loader)
-
-    if loader_use_selector:
-        assert importance_weight is not None
-        assert importance_weight >= 0
-    else:
-        assert importance_weight is None
+    use_importance = importance_weight > 0
 
     total_loss_sum = 0.0
     pred_loss_sum = 0.0
     imp_loss_sum = 0.0
 
     n_batches = 0
-    n_imp_batches = 0
 
     metric_sums = {}
     metric_counts = {}
 
     for batch in loader:
 
-        assert bool(batch.use_selector) == loader_use_selector
+        if batch is None:
+            continue
 
         batch = move_batch_to_device(batch, device)
         out = model(batch)
@@ -83,16 +75,15 @@ def evaluate_synthetic(
         pred_loss_sum += float(loss_dict["pred_loss"].detach())
         n_batches += 1
 
-        if loader_use_selector:
+        if use_importance:
             imp_loss_sum += float(loss_dict["importance_loss"].detach())
-            n_imp_batches += 1
 
         if model.task_kind == "classification":
             metrics = classification_metrics(batch, out)
         else:
             metrics = regression_metrics(batch, out, model.encoder.regression_borders)
 
-        if loader_use_selector:
+        if use_importance:
             metrics.update(importance_metrics(batch, out))
 
         for k, v in metrics.items():
@@ -101,14 +92,16 @@ def evaluate_synthetic(
             metric_sums[k] = metric_sums.get(k, 0.0) + float(v)
             metric_counts[k] = metric_counts.get(k, 0) + 1
 
+    if n_batches == 0:
+        raise ValueError("Evaluation loader returned no valid batches.")
 
     result = {
-        "loss": total_loss_sum / max(n_batches, 1),
-        "pred_loss": pred_loss_sum / max(n_batches, 1),
+        "loss": total_loss_sum / n_batches,
+        "pred_loss": pred_loss_sum / n_batches,
     }
 
-    if loader_use_selector:
-        result["importance_loss"] = imp_loss_sum / max(n_imp_batches, 1)
+    if use_importance:
+        result["importance_loss"] = imp_loss_sum / n_batches
 
 
     for k, v in metric_sums.items():
@@ -127,7 +120,6 @@ def evaluate_synthetic_extended(
 ):
     model.eval()
 
-    assert infer_loader_use_selector(loader), ("Extended evaluation requires use_selector=True")
     assert random_repeats > 0
 
     gt_sums = {frac: 0.0 for frac in topk_fracs}
@@ -138,7 +130,9 @@ def evaluate_synthetic_extended(
     n_batches = 0
 
     for batch in tqdm(loader, desc="Extended eval"):
-        assert bool(batch.use_selector)
+
+        if batch is None:
+            continue
 
         batch = move_batch_to_device(batch, device)
         out = model(batch)
@@ -149,7 +143,7 @@ def evaluate_synthetic_extended(
             metrics = regression_metrics(batch, out, model.encoder.regression_borders)
 
         metrics["pred_loss"] = float(pred_loss.detach())
-        imp_loss = model.total_loss(batch, out, importance_weight=0)["importance_loss"]
+        imp_loss = model.importance_loss(batch, out)
         metrics["importance_loss"] = float(imp_loss.detach())
         metrics.update(importance_metrics(batch, out))
 

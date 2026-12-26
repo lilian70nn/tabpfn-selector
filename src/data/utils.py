@@ -113,7 +113,6 @@ def build_cell_mask(
     n_test,
     d_emb,
     device,
-    use_selector=False,
 ):
     if not torch.is_tensor(n_train):
         n_train = torch.tensor(n_train, device=device, dtype=torch.long)
@@ -146,11 +145,10 @@ def build_cell_mask(
     normal_slot_ok = feat_ok | y_ok
     cell_mask = normal_row_ok[:, :, None] & normal_slot_ok[:, None, :]
 
-    if use_selector:
-        selector_ok = idx_N == selector_idx
-        # selector row: only real feature slots, no y slot
-        selector_cell_mask = selector_ok[:, :, None] & feat_ok[:, None, :]
-        cell_mask = cell_mask | selector_cell_mask
+    selector_ok = idx_N == selector_idx
+    # selector row: only real feature slots, no y slot
+    selector_cell_mask = selector_ok[:, :, None] & feat_ok[:, None, :]
+    cell_mask = cell_mask | selector_cell_mask
 
     return cell_mask
 
