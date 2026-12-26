@@ -124,7 +124,7 @@ def main():
         )
 
         val_dataset = SyntheticTaskDataset(
-            num_tasks=10000,
+            num_tasks=10,
             task_factory=task_factory,
             task_kind="classification",
             min_classes=2,
@@ -143,7 +143,7 @@ def main():
         )
 
         val_dataset = SyntheticTaskDataset(
-            num_tasks=10000,
+            num_tasks=10,
             task_factory=task_factory,
             task_kind="regression",
             base_seed=102500,
